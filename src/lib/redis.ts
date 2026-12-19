@@ -1,4 +1,5 @@
 import { Redis } from "@upstash/redis";
+// abc
 
 const CACHE_PREFIX = "findimage:";
 const DEFAULT_TTL_SECONDS = 180; // 3 minutes read acceleration (MongoDB remains authoritative)
@@ -16,7 +17,7 @@ let cachedClient: Redis | null | undefined;
 export function isRedisConfigured(): boolean {
   return Boolean(
     process.env.UPSTASH_REDIS_REST_URL?.trim() &&
-      process.env.UPSTASH_REDIS_REST_TOKEN?.trim()
+    process.env.UPSTASH_REDIS_REST_TOKEN?.trim()
   );
 }
 
