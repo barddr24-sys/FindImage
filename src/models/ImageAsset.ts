@@ -32,6 +32,16 @@ const ImageAssetSchema = new Schema(
       maxlength: 80,
       index: true,
     },
+    folderId: {
+      type: Schema.Types.ObjectId,
+      ref: "Folder",
+      index: true,
+    },
+    sortOrder: {
+      type: Number,
+      default: 0,
+      index: true,
+    },
     tags: {
       type: [String],
       default: [],
@@ -96,6 +106,8 @@ const ImageAssetSchema = new Schema(
 );
 
 ImageAssetSchema.index({ createdAt: -1 });
+ImageAssetSchema.index({ folderId: 1, sortOrder: 1, createdAt: 1 });
+ImageAssetSchema.index({ album: 1, sortOrder: 1, createdAt: 1 });
 ImageAssetSchema.index({ downloadCount: -1, createdAt: -1 });
 ImageAssetSchema.index({ viewCount: -1, createdAt: -1 });
 
@@ -106,3 +118,4 @@ export type ImageAssetDoc = InferSchemaType<typeof ImageAssetSchema> & {
 export const ImageAssetModel: Model<ImageAssetDoc> =
   (mongoose.models.ImageAsset as Model<ImageAssetDoc>) ||
   mongoose.model<ImageAssetDoc>("ImageAsset", ImageAssetSchema);
+

@@ -5,12 +5,19 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Image as ImageIcon,
   Link2,
+  Loader2,
   Send,
   Share2,
   Smartphone,
 } from "lucide-react";
 import type { ImageDTO } from "@/lib/types";
+import { copyTextSafely } from "@/lib/clipboard";
+import {
+  copyActualImageToClipboard,
+  shareImageFilesDirectly,
+} from "@/lib/shareFiles";
 
 interface ShareActionsProps {
   image: ImageDTO;
@@ -24,14 +31,16 @@ export function ShareActions({
   compact = false,
 }: ShareActionsProps) {
   const [origin, setOrigin] = useState("");
-  const [copiedType, setCopiedType] = useState<"page" | "direct" | null>(null);
+  const [copiedType, setCopiedType] = useState<
+    "page" | "direct" | "pixels" | null
+  >(null);
   const [sharingFile, setSharingFile] = useState(false);
+  const [copyingPixels, setCopyingPixels] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [canNativeShare, setCanNativeShare] = useState(false);
+  const [isWarning, setIsWarning] = useState(false);
 
   useEffect(() => {
     setOrigin(window.location.origin);
-    setCanNativeShare(typeof navigator !== "undefined" && "share" in navigator);
   }, []);
 
   const sharePageUrl = origin
@@ -58,9 +67,10 @@ export function ShareActions({
   }
 
   async function copyToClipboard(text: string, type: "page" | "direct") {
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyTextSafely(text);
+    if (ok) {
       setCopiedType(type);
+      setIsWarning(false);
       setStatusMessage(
         type === "page"
           ? "Đã sao chép link trang chia sẻ (hiện preview khi dán lên Facebook/Zalo)."
@@ -70,57 +80,57 @@ export function ShareActions({
       window.setTimeout(() => {
         setCopiedType((current) => (current === type ? null : current));
       }, 2200);
-    } catch {
+    } else {
+      setIsWarning(true);
       setStatusMessage("Trình duyệt không cho phép sao chép tự động.");
     }
   }
 
-  async function handleNativeShare(includeFile: boolean) {
-    if (typeof navigator === "undefined" || !navigator.share) {
-      await copyToClipboard(sharePageUrl, "page");
-      return;
-    }
-
+  async function handleSendActualPhotoFile() {
+    if (sharingFile) return;
+    setSharingFile(true);
     setStatusMessage(null);
+    setIsWarning(false);
 
     try {
-      if (includeFile && navigator.canShare) {
-        setSharingFile(true);
-        const response = await fetch(image.secureUrl);
-        const blob = await response.blob();
-        const ext = image.format || "jpg";
-        const fileName = image.originalFilename.includes(".")
-          ? image.originalFilename
-          : `${image.originalFilename}.${ext}`;
-        const file = new File([blob], fileName, {
-          type: blob.type || `image/${ext}`,
-        });
-
-        if (navigator.canShare({ files: [file] })) {
-          await navigator.share({
-            title: image.title,
-            text: shareText,
-            files: [file],
-          });
-          void trackShare();
-          setStatusMessage("Đã chia sẻ file ảnh thành công.");
-          return;
-        }
+      const result = await shareImageFilesDirectly([image]);
+      if (result.status === "shared") {
+        setStatusMessage("Đã gửi file ảnh gốc qua ứng dụng!");
+        onShareTracked?.(image.shareCount + 1);
+      } else if (
+        result.status === "needs_https" ||
+        result.status === "unsupported" ||
+        result.status === "error"
+      ) {
+        setIsWarning(true);
+        setStatusMessage(result.message);
       }
-
-      await navigator.share({
-        title: image.title,
-        text: shareText,
-        url: sharePageUrl,
-      });
-      void trackShare();
-    } catch (err: unknown) {
-      if (err instanceof Error && err.name === "AbortError") {
-        return;
-      }
-      setStatusMessage("Không thể mở hộp thoại chia sẻ hệ thống, bạn hãy copy link bên dưới.");
     } finally {
       setSharingFile(false);
+    }
+  }
+
+  async function handleCopyActualImage() {
+    if (copyingPixels) return;
+    setCopyingPixels(true);
+    setStatusMessage(null);
+    setIsWarning(false);
+
+    try {
+      const res = await copyActualImageToClipboard(image);
+      if (res.ok) {
+        setCopiedType("pixels");
+        setStatusMessage(res.message);
+        onShareTracked?.(image.shareCount + 1);
+        window.setTimeout(() => {
+          setCopiedType((current) => (current === "pixels" ? null : current));
+        }, 2500);
+      } else {
+        setIsWarning(true);
+        setStatusMessage(res.message);
+      }
+    } finally {
+      setCopyingPixels(false);
     }
   }
 
@@ -134,21 +144,55 @@ export function ShareActions({
 
   return (
     <div className="space-y-3">
+      {/* Direct real-photo sending (like picking from device gallery) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <button
+          type="button"
+          disabled={sharingFile}
+          onClick={() => void handleSendActualPhotoFile()}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-500 to-indigo-500 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-lg shadow-indigo-950/40 transition hover:brightness-110 disabled:opacity-60"
+        >
+          {sharingFile ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Smartphone className="h-4 w-4" />
+          )}
+          {sharingFile ? "Đang lấy ảnh..." : "Gửi file ảnh (Zalo / App)"}
+        </button>
+
+        <button
+          type="button"
+          disabled={copyingPixels}
+          onClick={() => void handleCopyActualImage()}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-indigo-400/35 bg-indigo-500/15 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-indigo-100 transition hover:bg-indigo-500/25 disabled:opacity-60"
+        >
+          {copyingPixels ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : copiedType === "pixels" ? (
+            <Check className="h-4 w-4 text-emerald-400" />
+          ) : (
+            <ImageIcon className="h-4 w-4 text-indigo-300" />
+          )}
+          {copiedType === "pixels" ? "Đã copy ảnh!" : "Copy ảnh (dán Zalo)"}
+        </button>
+      </div>
+
+      {/* Link copy options */}
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
           onClick={() => void copyToClipboard(sharePageUrl, "page")}
-          className="inline-flex flex-1 min-w-[160px] items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-sm font-medium text-slate-100 transition hover:border-indigo-400/50 hover:bg-indigo-500/15"
+          className="inline-flex flex-1 min-w-[140px] min-h-10 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-slate-100 transition hover:border-indigo-400/50 hover:bg-indigo-500/15"
         >
           {copiedType === "page" ? (
             <>
-              <Check className="h-4 w-4 text-emerald-400" />
-              Đã copy link chia sẻ
+              <Check className="h-3.5 w-3.5 text-emerald-400" />
+              Đã copy link
             </>
           ) : (
             <>
-              <Link2 className="h-4 w-4 text-indigo-300" />
-              Copy link chia sẻ
+              <Link2 className="h-3.5 w-3.5 text-indigo-300" />
+              Copy link trang
             </>
           )}
         </button>
@@ -156,39 +200,29 @@ export function ShareActions({
         <button
           type="button"
           onClick={() => void copyToClipboard(image.secureUrl, "direct")}
-          className="inline-flex flex-1 min-w-[160px] items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-sm font-medium text-slate-200 transition hover:border-white/25 hover:bg-white/10"
+          className="inline-flex flex-1 min-w-[140px] min-h-10 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-white/25 hover:bg-white/10"
         >
           {copiedType === "direct" ? (
             <>
-              <Check className="h-4 w-4 text-emerald-400" />
-              Đã copy link ảnh gốc
+              <Check className="h-3.5 w-3.5 text-emerald-400" />
+              Đã copy URL gốc
             </>
           ) : (
             <>
-              <Copy className="h-4 w-4 text-slate-300" />
-              Copy link ảnh gốc
+              <Copy className="h-3.5 w-3.5 text-slate-300" />
+              Copy URL gốc
             </>
           )}
         </button>
       </div>
 
-      {canNativeShare && (
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={sharingFile}
-            onClick={() => void handleNativeShare(true)}
-            className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 px-3.5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-950/40 transition hover:brightness-110 disabled:opacity-60"
-          >
-            <Smartphone className="h-4 w-4" />
-            {sharingFile
-              ? "Đang chuẩn bị ảnh..."
-              : "Chia sẻ trực tiếp (Zalo, Messenger, App)"}
-          </button>
-        </div>
-      )}
-
-      <div className={compact ? "grid grid-cols-2 gap-2" : "grid grid-cols-2 sm:grid-cols-4 gap-2"}>
+      <div
+        className={
+          compact
+            ? "grid grid-cols-2 gap-2"
+            : "grid grid-cols-2 sm:grid-cols-4 gap-2"
+        }
+      >
         <button
           type="button"
           onClick={() =>
@@ -196,7 +230,7 @@ export function ShareActions({
               `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`
             )
           }
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#1877F2]/30 bg-[#1877F2]/15 px-3 py-2 text-xs font-semibold text-[#8ab8ff] transition hover:bg-[#1877F2]/25"
+          className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl border border-[#1877F2]/30 bg-[#1877F2]/15 px-3 py-2 text-xs font-semibold text-[#8ab8ff] transition hover:bg-[#1877F2]/25"
         >
           <Share2 className="h-3.5 w-3.5" />
           Facebook
@@ -209,7 +243,7 @@ export function ShareActions({
               `https://twitter.com/intent/tweet?url=${encodedUrl}&text=${encodedText}`
             )
           }
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/15"
+          className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/15"
         >
           <ExternalLink className="h-3.5 w-3.5" />
           X / Twitter
@@ -222,7 +256,7 @@ export function ShareActions({
               `https://t.me/share/url?url=${encodedUrl}&text=${encodedText}`
             )
           }
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-400/30 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/25"
+          className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl border border-sky-400/30 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/25"
         >
           <Send className="h-3.5 w-3.5" />
           Telegram
@@ -232,11 +266,9 @@ export function ShareActions({
           type="button"
           onClick={() => {
             void copyToClipboard(sharePageUrl, "page");
-            openSocialWindow(
-              `https://zalo.me/share?url=${encodedUrl}`
-            );
+            openSocialWindow(`https://zalo.me/share?url=${encodedUrl}`);
           }}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-400/30 bg-blue-500/15 px-3 py-2 text-xs font-semibold text-blue-300 transition hover:bg-blue-500/25"
+          className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl border border-blue-400/30 bg-blue-500/15 px-3 py-2 text-xs font-semibold text-blue-300 transition hover:bg-blue-500/25"
         >
           <Share2 className="h-3.5 w-3.5" />
           Zalo
@@ -244,7 +276,12 @@ export function ShareActions({
       </div>
 
       {statusMessage && (
-        <p className="text-xs text-emerald-300/90" role="status">
+        <p
+          className={`text-xs leading-relaxed ${
+            isWarning ? "text-amber-300" : "text-emerald-300/95"
+          }`}
+          role="status"
+        >
           {statusMessage}
         </p>
       )}

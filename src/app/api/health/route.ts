@@ -46,3 +46,4 @@ export async function GET() {
     status: result.ok ? 200 : 503,
   });
 }
+

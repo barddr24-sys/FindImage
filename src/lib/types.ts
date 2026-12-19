@@ -6,6 +6,8 @@ export interface ImageDTO {
   title: string;
   description: string;
   album: string;
+  folderId: string | null;
+  sortOrder: number;
   tags: string[];
   originalFilename: string;
   secureUrl: string;
@@ -20,8 +22,36 @@ export interface ImageDTO {
   updatedAt: string;
 }
 
+export interface FolderSummaryDTO {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  imageCount: number;
+  totalBytes: number;
+  totalDownloads: number;
+  viewCount: number;
+  shareCount: number;
+  previewImages: Array<{
+    id: string;
+    title: string;
+    secureUrl: string;
+    width: number;
+    height: number;
+  }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FolderDetailDTO {
+  folder: FolderSummaryDTO;
+  images: ImageDTO[];
+  passcodeRequired: boolean;
+}
+
 export interface GalleryStatsDTO {
   totalImages: number;
+  totalFolders: number;
   totalBytes: number;
   totalDownloads: number;
   totalViews: number;
@@ -29,6 +59,7 @@ export interface GalleryStatsDTO {
 
 export interface GalleryResponseDTO {
   items: ImageDTO[];
+  folders: FolderSummaryDTO[];
   pagination: {
     page: number;
     limit: number;
@@ -48,6 +79,8 @@ export function serializeImage(doc: ImageAssetDoc): ImageDTO {
     title: doc.title,
     description: doc.description ?? "",
     album: doc.album || "Chung",
+    folderId: doc.folderId ? doc.folderId.toString() : null,
+    sortOrder: typeof doc.sortOrder === "number" ? doc.sortOrder : 0,
     tags: Array.isArray(doc.tags) ? doc.tags : [],
     originalFilename: doc.originalFilename,
     secureUrl: doc.secureUrl,

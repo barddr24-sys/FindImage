@@ -61,3 +61,4 @@ export function formatBytes(bytes: number): string {
   }
   return `${value >= 10 || unitIndex === 0 ? value.toFixed(0) : value.toFixed(2)} ${units[unitIndex]}`;
 }
+

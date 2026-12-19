@@ -3,8 +3,13 @@ import { z } from "zod";
 import { connectToDatabase } from "@/lib/mongodb";
 import { verifyCloudinaryAsset } from "@/lib/cloudinary";
 import { verifyWriteAccess } from "@/lib/auth";
+import { FolderModel } from "@/models/Folder";
 import { ImageAssetModel, type ImageAssetDoc } from "@/models/ImageAsset";
 import { normalizeTags, queryGallery } from "@/lib/images.service";
+import {
+  ensureFolderByName,
+  getNextSortOrderForFolder,
+} from "@/lib/folders.service";
 import { serializeImage } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +18,8 @@ const createImageSchema = z.object({
   publicId: z.string().trim().min(1, "Thiếu publicId từ Cloudinary").max(300),
   title: z.string().trim().min(1, "Vui lòng nhập tiêu đề ảnh").max(160),
   description: z.string().trim().max(1000).optional().default(""),
-  album: z.string().trim().max(80).optional().default("Chung"),
+  album: z.string().trim().max(120).optional().default("Chung"),
+  sortOrder: z.number().int().min(0).optional(),
   tags: z.union([z.array(z.string()), z.string()]).optional(),
   originalFilename: z.string().trim().min(1).max(255).optional(),
 });
@@ -23,7 +29,11 @@ export async function GET(request: NextRequest) {
     const { searchParams } = request.nextUrl;
     const sortParam = searchParams.get("sort");
     const sort =
-      sortParam === "downloads" || sortParam === "views" ? sortParam : "newest";
+      sortParam === "order" ||
+      sortParam === "downloads" ||
+      sortParam === "views"
+        ? sortParam
+        : "newest";
 
     const data = await queryGallery({
       q: searchParams.get("q") || undefined,
@@ -98,7 +108,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const album = parsed.data.album?.trim() || "Chung";
+    const folder = await ensureFolderByName(parsed.data.album || "Chung");
+    const nextOrder =
+      typeof parsed.data.sortOrder === "number"
+        ? parsed.data.sortOrder
+        : await getNextSortOrderForFolder(folder._id);
+
     const tags = normalizeTags(parsed.data.tags);
     const fallbackFilename =
       verified.publicId.split("/").pop() || `image.${verified.format}`;
@@ -108,7 +123,9 @@ export async function POST(request: NextRequest) {
       assetId: verified.assetId,
       title: parsed.data.title,
       description: parsed.data.description,
-      album,
+      album: folder.name,
+      folderId: folder._id,
+      sortOrder: nextOrder,
       tags,
       originalFilename: parsed.data.originalFilename || fallbackFilename,
       secureUrl: verified.secureUrl,
@@ -119,8 +136,16 @@ export async function POST(request: NextRequest) {
       resourceType: verified.resourceType,
     });
 
+    await FolderModel.updateOne(
+      { _id: folder._id },
+      { $set: { updatedAt: new Date() } }
+    );
+
     return NextResponse.json(
-      { item: serializeImage(created.toObject() as ImageAssetDoc) },
+      {
+        item: serializeImage(created.toObject() as ImageAssetDoc),
+        folderSlug: folder.slug,
+      },
       { status: 201 }
     );
   } catch (err: unknown) {

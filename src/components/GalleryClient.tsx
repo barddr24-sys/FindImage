@@ -1,17 +1,24 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  CheckSquare,
   CloudUpload,
+  Copy,
   Download,
   Eye,
-  FolderOpen,
+  Folder,
+  FolderPlus,
   HardDrive,
   Image as ImageIcon,
+  LayoutGrid,
   Loader2,
+  Plus,
   RefreshCw,
   Search,
+  Send,
   Share2,
   Sparkles,
   Tag,
@@ -22,9 +29,20 @@ import {
   buildThumbnailUrl,
   formatBytes,
 } from "@/lib/imageUrls";
-import type { GalleryResponseDTO, ImageDTO } from "@/lib/types";
+import { copyTextSafely } from "@/lib/clipboard";
+import {
+  copyActualImageToClipboard,
+  downloadSelectedImageFiles,
+  shareImageFilesDirectly,
+} from "@/lib/shareFiles";
+import type {
+  FolderSummaryDTO,
+  GalleryResponseDTO,
+  ImageDTO,
+} from "@/lib/types";
 import { UploadDialog } from "./UploadDialog";
 import { ImageDetailDialog } from "./ImageDetailDialog";
+import { FolderCard } from "./FolderCard";
 
 interface GalleryClientProps {
   initialData: GalleryResponseDTO | null;
@@ -35,21 +53,33 @@ export function GalleryClient({
   initialData,
   initialError = null,
 }: GalleryClientProps) {
+  const router = useRouter();
   const [data, setData] = useState<GalleryResponseDTO | null>(initialData);
   const [error, setError] = useState<string | null>(initialError);
   const [loading, setLoading] = useState(false);
 
+  const [viewMode, setViewMode] = useState<"folders" | "all">("folders");
   const [searchInput, setSearchInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [selectedAlbum, setSelectedAlbum] = useState("all");
   const [selectedTag, setSelectedTag] = useState("");
-  const [sort, setSort] = useState<"newest" | "downloads" | "views">("newest");
+  const [sort, setSort] = useState<"order" | "newest" | "downloads" | "views">(
+    "order"
+  );
   const [page, setPage] = useState(1);
 
   const [uploadOpen, setUploadOpen] = useState(false);
   const [activeImage, setActiveImage] = useState<ImageDTO | null>(null);
   const [savedPasscode, setSavedPasscode] = useState("");
   const [quickToast, setQuickToast] = useState<string | null>(null);
+
+  // Cross-folder multi-select photo sender in "Tất cả ảnh" view
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [sendingSelected, setSendingSelected] = useState(false);
+  const [sendProgressText, setSendProgressText] = useState("");
+  const [downloadingSelected, setDownloadingSelected] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState(0);
+  const [shareNotice, setShareNotice] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -59,16 +89,21 @@ export function GalleryClient({
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
+  const showToast = (msg: string) => {
+    setQuickToast(msg);
+    window.setTimeout(() => {
+      setQuickToast((curr) => (curr === msg ? null : curr));
+    }, 2600);
+  };
+
   const fetchGallery = useCallback(
     async (opts?: {
       q?: string;
-      album?: string;
       tag?: string;
-      sort?: "newest" | "downloads" | "views";
+      sort?: "order" | "newest" | "downloads" | "views";
       page?: number;
     }) => {
       const q = opts?.q ?? debouncedQuery;
-      const album = opts?.album ?? selectedAlbum;
       const tag = opts?.tag ?? selectedTag;
       const sortBy = opts?.sort ?? sort;
       const targetPage = opts?.page ?? page;
@@ -79,7 +114,6 @@ export function GalleryClient({
       try {
         const params = new URLSearchParams();
         if (q) params.set("q", q);
-        if (album && album !== "all") params.set("album", album);
         if (tag) params.set("tag", tag);
         params.set("sort", sortBy);
         params.set("page", String(targetPage));
@@ -108,21 +142,48 @@ export function GalleryClient({
         setLoading(false);
       }
     },
-    [debouncedQuery, selectedAlbum, selectedTag, sort, page]
+    [debouncedQuery, selectedTag, sort, page]
   );
 
-  // Refetch whenever filters/sort/page change (skip very first mount when initialData matches defaults)
   const [hasInteracted, setHasInteracted] = useState(false);
   useEffect(() => {
-    if (!hasInteracted && initialData && !debouncedQuery && selectedAlbum === "all" && !selectedTag && sort === "newest" && page === 1) {
+    if (
+      !hasInteracted &&
+      initialData &&
+      !debouncedQuery &&
+      !selectedTag &&
+      sort === "order" &&
+      page === 1
+    ) {
       return;
     }
     setHasInteracted(true);
     void fetchGallery();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedQuery, selectedAlbum, selectedTag, sort, page]);
+  }, [debouncedQuery, selectedTag, sort, page]);
 
-  async function handleQuickShare(image: ImageDTO) {
+  async function handleQuickShareFolder(folder: FolderSummaryDTO) {
+    const shareUrl = `${window.location.origin}/folders/${folder.slug}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: folder.name,
+          text: `${folder.name} (${folder.imageCount} ảnh gốc đã sắp xếp sẵn)`,
+          url: shareUrl,
+        });
+      } else {
+        await copyTextSafely(shareUrl);
+        showToast(
+          `Đã copy link thư mục "${folder.name}" — dán thẳng vào Zalo để chia sẻ!`
+        );
+      }
+      void fetch(`/api/folders/${folder.slug}/share`, { method: "POST" });
+    } catch {
+      // Cancelled
+    }
+  }
+
+  async function handleQuickShareImage(image: ImageDTO) {
     const shareUrl = `${window.location.origin}/images/${image.id}`;
     try {
       if (navigator.share) {
@@ -132,53 +193,134 @@ export function GalleryClient({
           url: shareUrl,
         });
       } else {
-        await navigator.clipboard.writeText(shareUrl);
-        setQuickToast(`Đã copy link chia sẻ "${image.title}"`);
-        window.setTimeout(() => setQuickToast(null), 2400);
+        await copyTextSafely(shareUrl);
+        showToast(`Đã copy link chia sẻ "${image.title}"`);
       }
       void fetch(`/api/images/${image.id}/share`, { method: "POST" });
     } catch {
-      // User cancelled native share
+      // Cancelled
     }
   }
 
+  const folders = data?.folders ?? [];
   const items = data?.items ?? [];
-  const albums = data?.albums ?? [];
   const topTags = data?.topTags ?? [];
   const stats = data?.stats ?? {
     totalImages: 0,
+    totalFolders: 0,
     totalBytes: 0,
     totalDownloads: 0,
     totalViews: 0,
   };
 
+  const selectedImages: ImageDTO[] = selectedIds
+    .map((id) => items.find((img) => img.id === id))
+    .filter((img): img is ImageDTO => Boolean(img));
+
+  function toggleSelectImage(id: string) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  }
+
+  async function handleSendSelectedFromGallery() {
+    if (selectedImages.length === 0 || sendingSelected) return;
+    setSendingSelected(true);
+    setSendProgressText(`Đang chuẩn bị 0/${selectedImages.length} ảnh...`);
+    setShareNotice(null);
+
+    try {
+      const result = await shareImageFilesDirectly(
+        selectedImages,
+        (loaded, total) => {
+          setSendProgressText(`Đang chuẩn bị ${loaded}/${total} ảnh...`);
+        }
+      );
+
+      if (result.status === "shared") {
+        showToast(`Đã gửi ${result.count} ảnh gốc qua ứng dụng!`);
+        setSelectMode(false);
+        setSelectedIds([]);
+      } else if (
+        result.status === "needs_https" ||
+        result.status === "unsupported" ||
+        result.status === "error"
+      ) {
+        setShareNotice(result.message);
+      }
+    } finally {
+      setSendingSelected(false);
+      setSendProgressText("");
+    }
+  }
+
+  async function handleCopySingleFromGallery() {
+    const img = selectedImages[0];
+    if (!img) return;
+    setShareNotice(null);
+    const res = await copyActualImageToClipboard(img);
+    if (res.ok) showToast(res.message);
+    else setShareNotice(res.message);
+  }
+
+  async function handleDownloadSelectedFromGallery() {
+    if (selectedImages.length === 0 || downloadingSelected) return;
+    setDownloadingSelected(true);
+    setDownloadProgress(0);
+    setShareNotice(null);
+    try {
+      await downloadSelectedImageFiles(
+        selectedImages,
+        `FindImage-${selectedImages.length}-anh`,
+        setDownloadProgress
+      );
+      showToast(`Đã lưu ${selectedImages.length} ảnh gốc về máy!`);
+    } catch (err: unknown) {
+      setShareNotice(
+        err instanceof Error ? err.message : "Không thể tải ảnh đã chọn."
+      );
+    } finally {
+      setDownloadingSelected(false);
+      setDownloadProgress(0);
+    }
+  }
+
   return (
-    <div className="min-h-screen bg-[#090b10] text-slate-100">
-      {/* Subtle ambient header glow */}
+    <div className="min-h-[100dvh] bg-[#0b0d13] pb-24 sm:pb-10 text-slate-100">
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 h-80 bg-[radial-gradient(ellipse_at_top,_rgba(99,102,241,0.16),_transparent_70%)]"
+        className="pointer-events-none fixed inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_at_top,_rgba(245,158,11,0.12),_transparent_70%)]"
       />
 
-      {/* Sticky Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-white/8 bg-[#090b10]/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-950/50">
-              <Sparkles className="h-5 w-5" />
+      {/* Sticky Top Navbar — Clean & compact on mobile */}
+      <header className="sticky top-0 z-30 border-b border-white/8 bg-[#0b0d13]/88 backdrop-blur-xl pt-safe">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 shadow-lg shadow-amber-950/40">
+              <Sparkles className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
-            <div>
-              <span className="text-lg font-bold tracking-tight text-white">
+            <div className="min-w-0">
+              <span className="block truncate text-base sm:text-lg font-bold tracking-tight text-white">
                 FindImage
               </span>
-              <p className="text-[11px] text-slate-400">
-                Kho ảnh gốc • Chia sẻ mạng xã hội & Tải về máy
+              <p className="truncate text-[11px] text-slate-400">
+                <span className="sm:hidden">
+                  {stats.totalFolders} thư mục • {stats.totalImages} ảnh
+                </span>
+                <span className="hidden sm:inline">
+                  Thư mục ảnh gốc • Sắp xếp sẵn & Chia sẻ nhanh qua Zalo
+                </span>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="hidden md:flex items-center gap-4 rounded-2xl border border-white/8 bg-white/[0.03] px-4 py-2 text-xs text-slate-300">
+          <div className="flex items-center gap-2.5">
+            <div className="hidden lg:flex items-center gap-4 rounded-2xl border border-white/8 bg-white/[0.03] px-4 py-2 text-xs text-slate-300">
+              <span className="inline-flex items-center gap-1.5">
+                <Folder className="h-3.5 w-3.5 text-amber-400" />
+                <strong className="text-white">{stats.totalFolders}</strong> thư mục
+              </span>
+              <span className="h-3.5 w-px bg-white/10" />
               <span className="inline-flex items-center gap-1.5">
                 <ImageIcon className="h-3.5 w-3.5 text-indigo-400" />
                 <strong className="text-white">{stats.totalImages}</strong> ảnh
@@ -190,44 +332,94 @@ export function GalleryClient({
                   {formatBytes(stats.totalBytes)}
                 </strong>
               </span>
-              <span className="h-3.5 w-px bg-white/10" />
-              <span className="inline-flex items-center gap-1.5">
-                <Download className="h-3.5 w-3.5 text-sky-400" />
-                <strong className="text-white">{stats.totalDownloads}</strong> lượt tải
-              </span>
             </div>
 
+            {/* Refresh icon on mobile header */}
+            <button
+              type="button"
+              onClick={() => void fetchGallery()}
+              disabled={loading}
+              aria-label="Làm mới thư viện"
+              className="inline-flex sm:hidden h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300 active:bg-white/10 disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
+              />
+            </button>
+
+            {/* Primary desktop upload CTA (mobile has sticky bottom bar FAB) */}
             <button
               type="button"
               onClick={() => setUploadOpen(true)}
-              className="inline-flex items-center gap-2 rounded-2xl bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-950/50 transition hover:bg-indigo-400 active:scale-[0.98]"
+              className="hidden sm:inline-flex items-center gap-2 rounded-2xl bg-amber-400 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-lg shadow-amber-950/40 transition hover:bg-amber-300 active:scale-[0.98]"
             >
               <CloudUpload className="h-4 w-4" />
-              <span>Tải ảnh lên</span>
+              <span>Tải thư mục / ảnh lên</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="relative mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+      <main className="relative mx-auto max-w-7xl px-3.5 py-4 sm:px-6 sm:py-6 lg:px-8 space-y-4 sm:space-y-6">
         {/* Search & Filter Toolbar */}
-        <section className="rounded-3xl border border-white/10 bg-white/[0.025] p-4 space-y-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <section className="rounded-2xl sm:rounded-3xl border border-white/10 bg-white/[0.025] p-3 sm:p-4 space-y-3">
+          <div className="flex flex-col gap-2.5 md:flex-row md:items-center">
+            {/* Desktop/Tablet tab switcher (mobile uses bottom nav bar) */}
+            <div
+              role="tablist"
+              aria-label="Chế độ xem"
+              className="hidden sm:inline-flex shrink-0 rounded-2xl border border-white/10 bg-black/40 p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "folders"}
+                onClick={() => setViewMode("folders")}
+                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                  viewMode === "folders"
+                    ? "bg-amber-400 text-slate-950 shadow"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                <Folder className="h-3.5 w-3.5" />
+                Thư mục ({folders.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "all"}
+                onClick={() => setViewMode("all")}
+                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                  viewMode === "all"
+                    ? "bg-indigo-500 text-white shadow"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                Tất cả ảnh ({stats.totalImages})
+              </button>
+            </div>
+
+            {/* Search bar — 44px touch height, 16px font on mobile to avoid iOS Safari auto-zoom */}
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="search"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Tìm theo tiêu đề, mô tả, tên file, album hoặc tag..."
-                className="w-full rounded-2xl border border-white/10 bg-black/35 py-2.5 pl-10 pr-9 text-sm text-white placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                placeholder={
+                  viewMode === "folders"
+                    ? "Tìm thư mục (VD: Hiến Máu Tình Nguyện)..."
+                    : "Tìm tên ảnh, file gốc, thư mục hoặc tag..."
+                }
+                className="w-full min-h-11 rounded-2xl border border-white/10 bg-black/35 py-2.5 pl-10 pr-10 text-base sm:text-sm text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
               />
               {searchInput && (
                 <button
                   type="button"
                   onClick={() => setSearchInput("")}
                   aria-label="Xóa từ khóa tìm kiếm"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:text-white"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -235,29 +427,65 @@ export function GalleryClient({
             </div>
 
             <div className="flex items-center gap-2">
-              <label htmlFor="sort-select" className="sr-only">
-                Sắp xếp
-              </label>
-              <select
-                id="sort-select"
-                value={sort}
-                onChange={(e) => {
-                  setSort(e.target.value as "newest" | "downloads" | "views");
-                  setPage(1);
-                }}
-                className="rounded-2xl border border-white/10 bg-[#121622] px-3.5 py-2.5 text-sm text-slate-200 focus:border-indigo-400 focus:outline-none"
-              >
-                <option value="newest">Mới nhất</option>
-                <option value="downloads">Tải nhiều nhất</option>
-                <option value="views">Xem nhiều nhất</option>
-              </select>
+              {viewMode === "all" && items.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectMode((v) => {
+                      if (v) setSelectedIds([]);
+                      return !v;
+                    });
+                    setShareNotice(null);
+                  }}
+                  className={`inline-flex shrink-0 min-h-11 items-center gap-1.5 rounded-2xl px-3.5 py-2 text-xs font-semibold transition ${
+                    selectMode
+                      ? "bg-white/15 text-white border border-white/20"
+                      : "bg-indigo-500 text-white shadow hover:bg-indigo-400"
+                  }`}
+                >
+                  {selectMode ? (
+                    <>
+                      <X className="h-4 w-4" />
+                      Xong
+                    </>
+                  ) : (
+                    <>
+                      <CheckSquare className="h-4 w-4" />
+                      Chọn ảnh gửi
+                    </>
+                  )}
+                </button>
+              )}
+
+              {viewMode === "all" && (
+                <select
+                  aria-label="Sắp xếp ảnh"
+                  value={sort}
+                  onChange={(e) => {
+                    setSort(
+                      e.target.value as
+                        | "order"
+                        | "newest"
+                        | "downloads"
+                        | "views"
+                    );
+                    setPage(1);
+                  }}
+                  className="flex-1 sm:flex-none min-h-11 rounded-2xl border border-white/10 bg-[#121622] px-3.5 py-2 text-sm text-slate-200 focus:border-amber-400 focus:outline-none"
+                >
+                  <option value="order">Đúng thứ tự sắp xếp</option>
+                  <option value="newest">Mới nhất</option>
+                  <option value="downloads">Tải nhiều nhất</option>
+                  <option value="views">Xem nhiều nhất</option>
+                </select>
+              )}
 
               <button
                 type="button"
                 onClick={() => void fetchGallery()}
                 disabled={loading}
-                title="Làm mới danh sách"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.03] text-slate-300 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
+                title="Làm mới"
+                className="hidden sm:inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.03] text-slate-300 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
               >
                 <RefreshCw
                   className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
@@ -266,50 +494,9 @@ export function GalleryClient({
             </div>
           </div>
 
-          {/* Albums filter row */}
-          {albums.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedAlbum("all");
-                  setPage(1);
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
-                  selectedAlbum === "all"
-                    ? "bg-indigo-500 text-white"
-                    : "border border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/10"
-                }`}
-              >
-                <FolderOpen className="h-3.5 w-3.5" />
-                Tất cả ({stats.totalImages})
-              </button>
-
-              {albums.map((album) => (
-                <button
-                  key={album.name}
-                  type="button"
-                  onClick={() => {
-                    setSelectedAlbum(album.name);
-                    setPage(1);
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
-                    selectedAlbum === album.name
-                      ? "bg-indigo-500 text-white"
-                      : "border border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/10"
-                  }`}
-                >
-                  {album.name}
-                  <span className="opacity-70">{album.count}</span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Top tags filter row */}
-          {topTags.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 inline-flex items-center gap-1 text-[11px] text-slate-500">
+          {viewMode === "all" && topTags.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <span className="mr-1 inline-flex shrink-0 items-center gap-1 text-[11px] text-slate-500">
                 <Tag className="h-3 w-3" /> Tags:
               </span>
               {topTags.map((tag) => {
@@ -322,7 +509,7 @@ export function GalleryClient({
                       setSelectedTag(active ? "" : tag.name);
                       setPage(1);
                     }}
-                    className={`rounded-lg px-2.5 py-1 text-xs transition ${
+                    className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs transition ${
                       active
                         ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50"
                         : "bg-white/[0.04] text-slate-400 hover:bg-white/10 hover:text-slate-200"
@@ -340,7 +527,7 @@ export function GalleryClient({
         {error && (
           <div
             role="alert"
-            className="flex flex-col items-start justify-between gap-4 rounded-3xl border border-rose-500/30 bg-rose-500/10 p-5 sm:flex-row sm:items-center"
+            className="flex flex-col items-start justify-between gap-3 rounded-2xl sm:rounded-3xl border border-rose-500/30 bg-rose-500/10 p-4 sm:p-5 sm:flex-row sm:items-center"
           >
             <div className="flex items-start gap-3">
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
@@ -354,218 +541,388 @@ export function GalleryClient({
             <button
               type="button"
               onClick={() => void fetchGallery()}
-              className="rounded-xl bg-rose-500/20 px-4 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-500/30"
+              className="w-full sm:w-auto min-h-10 rounded-xl bg-rose-500/20 px-4 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-500/30"
             >
               Thử lại
             </button>
           </div>
         )}
 
-        {/* Loading Overlay for filter changes */}
-        {loading && items.length === 0 && (
-          <div className="flex flex-col items-center justify-center py-24 text-slate-400">
-            <Loader2 className="h-8 w-8 animate-spin text-indigo-400" />
-            <p className="mt-3 text-sm">Đang tải thư viện ảnh...</p>
+        {/* Loading */}
+        {loading && folders.length === 0 && items.length === 0 && (
+          <div className="flex flex-col items-center justify-center py-20 text-slate-400">
+            <Loader2 className="h-8 w-8 animate-spin text-amber-400" />
+            <p className="mt-3 text-sm">Đang tải thư mục ảnh...</p>
           </div>
         )}
 
-        {/* Honest Empty State (zero fabricated placeholder images) */}
-        {!loading && !error && items.length === 0 && (
-          <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-white/12 bg-white/[0.02] px-6 py-20 text-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-indigo-500/15 text-indigo-300">
-              <ImageIcon className="h-8 w-8" />
-            </div>
-            <h2 className="mt-4 text-lg font-semibold text-white">
-              {debouncedQuery || selectedAlbum !== "all" || selectedTag
-                ? "Không tìm thấy ảnh phù hợp"
-                : "Thư viện ảnh của bạn đang trống"}
-            </h2>
-            <p className="mt-2 max-w-md text-sm text-slate-400">
-              {debouncedQuery || selectedAlbum !== "all" || selectedTag
-                ? "Hãy thử đổi từ khóa tìm kiếm hoặc xóa bộ lọc album/tag hiện tại."
-                : "Tải lên bức ảnh đầu tiên để lưu giữ nguyên chất lượng gốc trên Cloudinary và tạo link chia sẻ đẹp cho Facebook, Zalo, Telegram."}
-            </p>
-            <div className="mt-6 flex flex-wrap justify-center gap-3">
-              {(debouncedQuery || selectedAlbum !== "all" || selectedTag) && (
+        {/* FOLDER VIEW */}
+        {viewMode === "folders" && !error && (
+          <>
+            {!loading && folders.length === 0 ? (
+              <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-white/12 bg-white/[0.02] px-5 py-16 sm:py-20 text-center">
+                <div className="flex h-14 w-14 sm:h-16 sm:w-16 items-center justify-center rounded-3xl bg-amber-400/15 text-amber-300">
+                  <FolderPlus className="h-7 w-7 sm:h-8 sm:w-8" />
+                </div>
+                <h2 className="mt-4 text-base sm:text-lg font-semibold text-white">
+                  {debouncedQuery
+                    ? "Không tìm thấy thư mục phù hợp"
+                    : "Chưa có thư mục ảnh nào"}
+                </h2>
+                <p className="mt-2 max-w-md text-xs sm:text-sm text-slate-400 leading-relaxed">
+                  {debouncedQuery
+                    ? "Thử tìm bằng từ khóa khác hoặc xóa bộ lọc."
+                    : "Tải lên bộ ảnh hoặc chọn cả thư mục từ máy — hệ thống tự giữ đúng thứ tự 1, 2, 3... để bạn gửi 1 link duy nhất qua Zalo!"}
+                </p>
                 <button
                   type="button"
-                  onClick={() => {
-                    setSearchInput("");
-                    setDebouncedQuery("");
-                    setSelectedAlbum("all");
-                    setSelectedTag("");
-                    setPage(1);
-                  }}
-                  className="rounded-2xl border border-white/15 px-4 py-2.5 text-sm font-medium text-slate-200 hover:bg-white/10"
+                  onClick={() => setUploadOpen(true)}
+                  className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-2xl bg-amber-400 px-5 py-2.5 text-sm font-semibold text-slate-950 shadow-lg hover:bg-amber-300"
                 >
-                  Xóa bộ lọc
+                  <CloudUpload className="h-4 w-4" />
+                  Tải bộ ảnh đầu tiên lên
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setUploadOpen(true)}
-                className="inline-flex items-center gap-2 rounded-2xl bg-indigo-500 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-950/50 hover:bg-indigo-400"
+              </div>
+            ) : (
+              <section
+                aria-label="Danh sách thư mục ảnh"
+                className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
               >
-                <CloudUpload className="h-4 w-4" />
-                Tải ảnh đầu tiên lên
-              </button>
-            </div>
+                {folders.map((folder, index) => (
+                  <FolderCard
+                    key={folder.id}
+                    folder={folder}
+                    priority={index < 2}
+                    onQuickShare={handleQuickShareFolder}
+                  />
+                ))}
+              </section>
+            )}
+          </>
+        )}
+
+        {/* Share notice (e.g. HTTPS requirement on LAN) */}
+        {shareNotice && (
+          <div
+            role="alert"
+            className="flex items-start justify-between gap-3 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-100"
+          >
+            <p className="leading-relaxed">{shareNotice}</p>
+            <button
+              type="button"
+              onClick={() => setShareNotice(null)}
+              aria-label="Đóng thông báo"
+              className="shrink-0 rounded-lg p-1 text-amber-200 hover:bg-white/10"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
         )}
 
-        {/* Responsive Masonry Image Gallery */}
-        {items.length > 0 && (
-          <section
-            aria-label="Thư viện ảnh"
-            className="columns-1 gap-4 sm:columns-2 lg:columns-3 xl:columns-4 space-y-4"
-          >
-            {items.map((image, index) => {
-              // Modern Web Guidance: elevate LCP priority for top 2 images only, lazy-load below the fold
-              const isHighPriority = index < 2;
-              return (
-                <article
-                  key={image.id}
-                  className="group relative break-inside-avoid overflow-hidden rounded-2xl border border-white/10 bg-[#111521] transition hover:border-indigo-400/40"
+        {/* ALL IMAGES VIEW */}
+        {viewMode === "all" && !error && (
+          <>
+            {!loading && items.length === 0 ? (
+              <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-white/12 bg-white/[0.02] px-5 py-16 text-center">
+                <ImageIcon className="h-10 w-10 text-slate-500" />
+                <h2 className="mt-4 text-base sm:text-lg font-semibold text-white">
+                  Chưa có ảnh phù hợp
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setUploadOpen(true)}
+                  className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-2xl bg-amber-400 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-300"
                 >
-                  <button
-                    type="button"
-                    onClick={() => setActiveImage(image)}
-                    className="block w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
-                  >
-                    <div className="relative overflow-hidden bg-[#0a0d14]">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={buildThumbnailUrl(image.secureUrl, 800)}
-                        srcSet={buildResponsiveSrcSet(image.secureUrl)}
-                        sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, (max-width: 1280px) 33vw, 25vw"
-                        alt={image.title}
-                        width={image.width}
-                        height={image.height}
-                        fetchPriority={isHighPriority ? "high" : undefined}
-                        loading={isHighPriority ? undefined : "lazy"}
-                        decoding="async"
-                        className="h-auto w-full object-cover transition duration-500 group-hover:scale-[1.03]"
-                      />
-                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent opacity-0 transition group-hover:opacity-100" />
-                    </div>
-                  </button>
+                  <CloudUpload className="h-4 w-4" />
+                  Tải ảnh lên
+                </button>
+              </div>
+            ) : (
+              <section
+                aria-label="Tất cả ảnh"
+                className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-3 lg:grid-cols-4"
+              >
+                {items.map((image, index) => {
+                  const isHighPriority = index < 2;
+                  const selectedOrder = selectedIds.indexOf(image.id);
+                  const isSelected = selectedOrder !== -1;
 
-                  {/* Quick Hover Floating Actions */}
-                  <div className="absolute right-2.5 top-2.5 flex items-center gap-1.5 opacity-100 sm:opacity-0 transition group-hover:opacity-100">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleQuickShare(image);
-                      }}
-                      title="Chia sẻ link ảnh"
-                      aria-label={`Chia sẻ ${image.title}`}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-black/70 text-white backdrop-blur-md transition hover:bg-indigo-500"
+                  return (
+                    <article
+                      key={image.id}
+                      onClick={
+                        selectMode ? () => toggleSelectImage(image.id) : undefined
+                      }
+                      className={`group relative flex flex-col overflow-hidden rounded-2xl border transition ${
+                        selectMode ? "cursor-pointer select-none" : ""
+                      } ${
+                        isSelected
+                          ? "border-blue-400 bg-blue-500/15 ring-2 ring-blue-400/40"
+                          : "border-white/10 bg-[#141722] hover:border-amber-400/40"
+                      }`}
                     >
-                      <Share2 className="h-4 w-4" />
-                    </button>
-
-                    <a
-                      href={`/api/images/${image.id}/download`}
-                      onClick={(e) => e.stopPropagation()}
-                      title="Tải ảnh gốc về máy"
-                      aria-label={`Tải ảnh gốc ${image.title}`}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-500/90 text-slate-950 backdrop-blur-md transition hover:bg-emerald-400"
-                    >
-                      <Download className="h-4 w-4" />
-                    </a>
-                  </div>
-
-                  {/* Card Footer */}
-                  <div className="p-3.5 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
                       <button
                         type="button"
-                        onClick={() => setActiveImage(image)}
-                        className="truncate text-left text-sm font-semibold text-white hover:text-indigo-300"
+                        onClick={(e) => {
+                          if (selectMode) {
+                            e.stopPropagation();
+                            toggleSelectImage(image.id);
+                          } else {
+                            setActiveImage(image);
+                          }
+                        }}
+                        className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-[#0a0c12] p-1.5 sm:p-2 focus:outline-none"
                       >
-                        {image.title}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={buildThumbnailUrl(image.secureUrl, 800)}
+                          srcSet={buildResponsiveSrcSet(image.secureUrl)}
+                          sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                          alt={image.title}
+                          width={image.width}
+                          height={image.height}
+                          fetchPriority={isHighPriority ? "high" : undefined}
+                          loading={isHighPriority ? undefined : "lazy"}
+                          decoding="async"
+                          className="max-h-full max-w-full rounded-lg object-contain transition duration-300 group-hover:scale-[1.03]"
+                        />
                       </button>
-                      <span className="shrink-0 rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium uppercase text-slate-300">
-                        {image.format}
-                      </span>
-                    </div>
 
-                    <div className="flex items-center justify-between text-[11px] text-slate-400">
-                      <span className="truncate">{image.album}</span>
-                      <span className="inline-flex shrink-0 items-center gap-2.5">
-                        <span className="inline-flex items-center gap-1">
-                          <Eye className="h-3 w-3" /> {image.viewCount}
+                      {selectMode ? (
+                        <span
+                          aria-hidden="true"
+                          className={`absolute right-2.5 top-2.5 z-10 inline-flex h-7 w-7 items-center justify-center rounded-full border-2 text-xs font-bold shadow-lg transition ${
+                            isSelected
+                              ? "border-blue-300 bg-blue-500 text-white scale-105"
+                              : "border-white/70 bg-black/50 text-transparent backdrop-blur-sm"
+                          }`}
+                        >
+                          {isSelected ? selectedOrder + 1 : ""}
                         </span>
-                        <span className="inline-flex items-center gap-1">
-                          <Download className="h-3 w-3" /> {image.downloadCount}
-                        </span>
-                      </span>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </section>
-        )}
+                      ) : (
+                        <div className="absolute right-2 top-2 flex items-center gap-1.5 opacity-100 sm:opacity-0 transition group-hover:opacity-100">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleQuickShareImage(image);
+                            }}
+                            title="Chia sẻ link ảnh"
+                            aria-label={`Chia sẻ ${image.title}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/75 text-white backdrop-blur-md hover:bg-indigo-500"
+                          >
+                            <Share2 className="h-3.5 w-3.5" />
+                          </button>
+                          <a
+                            href={`/api/images/${image.id}/download`}
+                            onClick={(e) => e.stopPropagation()}
+                            title="Tải ảnh gốc"
+                            aria-label={`Tải ảnh gốc ${image.title}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/95 text-slate-950 backdrop-blur-md hover:bg-emerald-400"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                          </a>
+                        </div>
+                      )}
 
-        {/* Pagination */}
-        {data && data.pagination.totalPages > 1 && (
-          <nav
-            aria-label="Phân trang"
-            className="flex items-center justify-center gap-3 pt-4"
-          >
-            <button
-              type="button"
-              disabled={page <= 1 || loading}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="rounded-xl border border-white/10 px-4 py-2 text-sm text-slate-200 transition hover:bg-white/10 disabled:opacity-40"
-            >
-              Trang trước
-            </button>
-            <span className="text-xs text-slate-400">
-              Trang <strong className="text-white">{page}</strong> /{" "}
-              {data.pagination.totalPages}
-            </span>
-            <button
-              type="button"
-              disabled={page >= data.pagination.totalPages || loading}
-              onClick={() =>
-                setPage((p) => Math.min(data.pagination.totalPages, p + 1))
-              }
-              className="rounded-xl border border-white/10 px-4 py-2 text-sm text-slate-200 transition hover:bg-white/10 disabled:opacity-40"
-            >
-              Trang sau
-            </button>
-          </nav>
+                      <div className="flex flex-1 flex-col justify-between p-2.5 sm:p-3 space-y-1.5">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            if (selectMode) {
+                              e.stopPropagation();
+                              toggleSelectImage(image.id);
+                            } else {
+                              setActiveImage(image);
+                            }
+                          }}
+                          className="line-clamp-2 text-center text-xs font-medium text-slate-100 hover:text-amber-300"
+                        >
+                          {image.originalFilename || image.title}
+                        </button>
+                        <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-slate-400">
+                          <span className="truncate">{image.album}</span>
+                          <span className="inline-flex shrink-0 items-center gap-2">
+                            <span className="inline-flex items-center gap-0.5">
+                              <Eye className="h-3 w-3" /> {image.viewCount}
+                            </span>
+                            <span className="inline-flex items-center gap-0.5">
+                              <Download className="h-3 w-3" /> {image.downloadCount}
+                            </span>
+                          </span>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </section>
+            )}
+
+            {data && data.pagination.totalPages > 1 && (
+              <nav
+                aria-label="Phân trang"
+                className="flex items-center justify-center gap-3 pt-4"
+              >
+                <button
+                  type="button"
+                  disabled={page <= 1 || loading}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="min-h-10 rounded-xl border border-white/10 px-4 py-2 text-sm text-slate-200 transition hover:bg-white/10 disabled:opacity-40"
+                >
+                  Trang trước
+                </button>
+                <span className="text-xs text-slate-400">
+                  Trang <strong className="text-white">{page}</strong> /{" "}
+                  {data.pagination.totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={page >= data.pagination.totalPages || loading}
+                  onClick={() =>
+                    setPage((p) => Math.min(data.pagination.totalPages, p + 1))
+                  }
+                  className="min-h-10 rounded-xl border border-white/10 px-4 py-2 text-sm text-slate-200 transition hover:bg-white/10 disabled:opacity-40"
+                >
+                  Trang sau
+                </button>
+              </nav>
+            )}
+          </>
         )}
       </main>
 
-      {/* Quick toast */}
+      {/* Floating Cross-Folder Selection Send Bar OR Normal Mobile Bottom Navigation */}
+      {selectMode && viewMode === "all" ? (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-indigo-400/30 bg-[#0d1220]/96 backdrop-blur-xl pb-safe">
+          <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-3.5 pt-3 sm:py-3.5">
+            <button
+              type="button"
+              disabled={selectedImages.length === 0 || sendingSelected}
+              onClick={() => void handleSendSelectedFromGallery()}
+              className="inline-flex flex-1 min-h-12 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-500 to-indigo-500 px-4 text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-45"
+            >
+              {sendingSelected ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>{sendProgressText || "Đang lấy ảnh..."}</span>
+                </>
+              ) : (
+                <>
+                  <Send className="h-4 w-4" />
+                  <span>
+                    {selectedImages.length > 0
+                      ? `Gửi ${selectedImages.length} ảnh (Zalo / App)`
+                      : "Chạm chọn ảnh để gửi"}
+                  </span>
+                </>
+              )}
+            </button>
+
+            {selectedImages.length === 1 && (
+              <button
+                type="button"
+                onClick={() => void handleCopySingleFromGallery()}
+                className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 px-3.5 text-xs font-semibold text-white"
+              >
+                <Copy className="h-4 w-4" />
+                Copy ảnh
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={selectedImages.length === 0 || downloadingSelected}
+              onClick={() => void handleDownloadSelectedFromGallery()}
+              className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-emerald-500 px-3.5 text-xs font-bold text-slate-950 disabled:opacity-45"
+            >
+              {downloadingSelected ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>{downloadProgress}%</span>
+                </>
+              ) : (
+                <>
+                  <Download className="h-4 w-4" />
+                  <span>
+                    Lưu{selectedImages.length > 0 ? ` (${selectedImages.length})` : ""}
+                  </span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <nav
+          aria-label="Điều hướng di động"
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-[#0d1018]/95 backdrop-blur-xl sm:hidden pb-safe"
+        >
+          <div className="mx-auto grid max-w-md grid-cols-3 items-center px-3 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode("folders");
+                setSelectMode(false);
+                setSelectedIds([]);
+              }}
+              className={`flex flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-medium transition ${
+                viewMode === "folders" ? "text-amber-300" : "text-slate-400"
+              }`}
+            >
+              <Folder className="h-5 w-5" />
+              <span>Thư mục</span>
+            </button>
+
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={() => setUploadOpen(true)}
+                aria-label="Tải thư mục hoặc ảnh lên"
+                className="inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-amber-400 px-5 text-xs font-bold text-slate-950 shadow-lg shadow-amber-950/50 active:scale-95"
+              >
+                <Plus className="h-5 w-5 stroke-[2.5]" />
+                <span>Tải lên</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setViewMode("all")}
+              className={`flex flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-medium transition ${
+                viewMode === "all" ? "text-indigo-300" : "text-slate-400"
+              }`}
+            >
+              <LayoutGrid className="h-5 w-5" />
+              <span>Tất cả ({stats.totalImages})</span>
+            </button>
+          </div>
+        </nav>
+      )}
+
+      {/* Toast positioned safely above mobile bottom nav */}
       {quickToast && (
         <div
           role="status"
-          className="fixed bottom-5 right-5 z-50 rounded-2xl border border-emerald-400/30 bg-[#0f1722]/95 px-4 py-3 text-xs font-medium text-emerald-200 shadow-2xl backdrop-blur-md"
+          className="fixed bottom-24 left-4 right-4 sm:left-auto sm:bottom-5 sm:right-5 sm:max-w-sm z-50 rounded-2xl border border-emerald-400/30 bg-[#0f1722]/95 px-4 py-3 text-center sm:text-left text-xs font-medium text-emerald-200 shadow-2xl backdrop-blur-md"
         >
           {quickToast}
         </div>
       )}
 
-      {/* Upload Modal */}
       <UploadDialog
         open={uploadOpen}
         onClose={() => setUploadOpen(false)}
-        existingAlbums={albums.map((a) => a.name)}
+        existingAlbums={folders.map((f) => f.name)}
         passcodeRequired={data?.passcodeRequired ?? false}
         savedPasscode={savedPasscode}
         onSavePasscode={setSavedPasscode}
-        onUploaded={() => {
-          setPage(1);
+        onUploaded={(_items, folderSlug) => {
           void fetchGallery({ page: 1 });
+          if (folderSlug) {
+            router.push(`/folders/${folderSlug}`);
+          }
         }}
       />
 
-      {/* Image Detail Lightbox Modal */}
       <ImageDetailDialog
         image={activeImage}
         onClose={() => setActiveImage(null)}
@@ -592,10 +949,6 @@ export function GalleryClient({
               ? {
                   ...prev,
                   items: prev.items.filter((item) => item.id !== deletedId),
-                  stats: {
-                    ...prev.stats,
-                    totalImages: Math.max(0, prev.stats.totalImages - 1),
-                  },
                 }
               : prev
           );

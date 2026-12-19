@@ -93,20 +93,20 @@ export default async function ImageDetailPage({
   }
 
   return (
-    <div className="min-h-screen bg-[#090b10] text-slate-100">
-      <header className="sticky top-0 z-20 border-b border-white/8 bg-[#090b10]/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+    <div className="min-h-[100dvh] bg-[#0b0d13] pb-24 sm:pb-10 text-slate-100">
+      <header className="sticky top-0 z-20 border-b border-white/8 bg-[#0b0d13]/90 backdrop-blur-xl pt-safe">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/10"
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-200 transition hover:bg-white/10"
           >
             <ArrowLeft className="h-4 w-4" />
-            Quay lại thư viện
+            Thư viện
           </Link>
 
           <a
             href={`/api/images/${image.id}/download`}
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
+            className="hidden sm:inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
           >
             <Download className="h-4 w-4" />
             Tải ảnh gốc ({formatBytes(image.bytes)})
@@ -114,10 +114,10 @@ export default async function ImageDetailPage({
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_24rem]">
+      <main className="mx-auto max-w-6xl px-3.5 py-5 sm:px-6 sm:py-8">
+        <div className="grid grid-cols-1 gap-6 lg:gap-8 lg:grid-cols-[1fr_24rem]">
           {/* Image showcase */}
-          <div className="relative flex items-center justify-center overflow-hidden rounded-3xl border border-white/10 bg-[#05070b] p-4 sm:p-6">
+          <div className="relative flex items-center justify-center overflow-hidden rounded-2xl sm:rounded-3xl border border-white/10 bg-[#05070b] p-3 sm:p-6">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={buildThumbnailUrl(image.secureUrl, 1600)}
@@ -125,13 +125,13 @@ export default async function ImageDetailPage({
               width={image.width}
               height={image.height}
               fetchPriority="high"
-              className="max-h-[78dvh] w-auto max-w-full rounded-2xl object-contain shadow-2xl"
+              className="max-h-[68dvh] sm:max-h-[78dvh] w-auto max-w-full rounded-xl sm:rounded-2xl object-contain shadow-2xl"
             />
             <a
               href={image.secureUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="absolute bottom-4 right-4 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/75 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur-md transition hover:bg-black"
+              className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/75 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur-md transition hover:bg-black"
             >
               <Maximize2 className="h-3.5 w-3.5" />
               Mở file gốc
@@ -231,6 +231,18 @@ export default async function ImageDetailPage({
           </aside>
         </div>
       </main>
+
+      {/* Mobile sticky download CTA */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-[#0d1018]/95 px-4 pt-2.5 backdrop-blur-xl sm:hidden pb-safe">
+        <a
+          href={`/api/images/${image.id}/download`}
+          className="inline-flex w-full min-h-12 items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 text-sm font-semibold text-slate-950 shadow-lg active:scale-[0.99]"
+        >
+          <Download className="h-4 w-4" />
+          Tải ảnh gốc về máy ({formatBytes(image.bytes)})
+        </a>
+      </div>
     </div>
   );
 }
+

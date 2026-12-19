@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   Download,
   ExternalLink,
   Eye,
@@ -30,6 +32,9 @@ interface ImageDetailDialogProps {
   onSavePasscode: (passcode: string) => void;
   onUpdated: (updated: ImageDTO) => void;
   onDeleted: (deletedId: string) => void;
+  onPrev?: () => void;
+  onNext?: () => void;
+  positionLabel?: string;
 }
 
 export function ImageDetailDialog({
@@ -40,8 +45,13 @@ export function ImageDetailDialog({
   onSavePasscode,
   onUpdated,
   onDeleted,
+  onPrev,
+  onNext,
+  positionLabel,
 }: ImageDetailDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const touchStartXRef = useRef<number | null>(null);
+  const touchStartYRef = useRef<number | null>(null);
   const titleId = useId();
 
   const [isEditing, setIsEditing] = useState(false);
@@ -211,27 +221,97 @@ export function ImageDetailDialog({
       aria-labelledby={titleId}
       {...({ closedby: "any" } as Record<string, string>)}
       onClose={onClose}
-      className="m-auto w-[min(96vw,74rem)] max-h-[92dvh] rounded-3xl border border-white/12 bg-[#0e121b] p-0 text-slate-100 shadow-2xl shadow-black/80"
+      className="m-0 sm:m-auto h-[100dvh] max-h-[100dvh] w-full max-w-none sm:h-auto sm:max-h-[92dvh] sm:w-[min(96vw,74rem)] rounded-none sm:rounded-3xl border-0 sm:border sm:border-white/12 bg-[#0e121b] p-0 text-slate-100 shadow-2xl shadow-black/80"
     >
       {image && (
-        <div className="grid max-h-[92dvh] grid-cols-1 lg:grid-cols-[1fr_25rem]">
-          {/* Left: High-res preview stage */}
-          <div className="relative flex min-h-[320px] items-center justify-center bg-[#06080d] p-4 sm:p-6 lg:max-h-[92dvh]">
+        <div className="grid h-full sm:h-auto sm:max-h-[92dvh] grid-cols-1 overflow-y-auto lg:overflow-hidden lg:grid-cols-[1fr_25rem]">
+          {/* Left: Swipeable high-res preview stage */}
+          <div
+            onTouchStart={(e) => {
+              const t = e.changedTouches[0];
+              touchStartXRef.current = t.clientX;
+              touchStartYRef.current = t.clientY;
+            }}
+            onTouchEnd={(e) => {
+              if (
+                touchStartXRef.current === null ||
+                touchStartYRef.current === null
+              ) {
+                return;
+              }
+              const t = e.changedTouches[0];
+              const dx = t.clientX - touchStartXRef.current;
+              const dy = t.clientY - touchStartYRef.current;
+              touchStartXRef.current = null;
+              touchStartYRef.current = null;
+
+              // Horizontal swipe threshold (ignore vertical page scrolling)
+              if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+                if (dx < 0) onNext?.();
+                else onPrev?.();
+              }
+            }}
+            className="relative flex min-h-[46dvh] sm:min-h-[340px] items-center justify-center bg-[#06080d] p-3 pt-14 sm:p-6 lg:max-h-[92dvh]"
+          >
+            {positionLabel && (
+              <span className="absolute left-3.5 top-3.5 sm:left-4 sm:top-4 rounded-full border border-white/15 bg-black/75 px-3 py-1 text-xs font-semibold text-amber-300 backdrop-blur-md">
+                {positionLabel}
+              </span>
+            )}
+
+            {/* Mobile top-right close button directly on stage */}
+            <button
+              type="button"
+              onClick={() => dialogRef.current?.close()}
+              aria-label="Đóng xem ảnh"
+              className="lg:hidden absolute right-3.5 top-3.5 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/75 text-white backdrop-blur-md active:bg-white/20"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            {onPrev && (
+              <button
+                type="button"
+                onClick={onPrev}
+                aria-label="Ảnh trước"
+                className="absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/75 text-white backdrop-blur-md transition hover:bg-amber-400 hover:text-slate-950"
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+            )}
+
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={buildThumbnailUrl(image.secureUrl, 1600)}
               alt={image.title}
               width={image.width}
               height={image.height}
-              className="max-h-[55dvh] lg:max-h-[84dvh] w-auto max-w-full rounded-2xl object-contain shadow-2xl"
+              className="max-h-[52dvh] lg:max-h-[84dvh] w-auto max-w-full rounded-xl sm:rounded-2xl object-contain shadow-2xl select-none"
             />
+
+            {onNext && (
+              <button
+                type="button"
+                onClick={onNext}
+                aria-label="Ảnh tiếp theo"
+                className="absolute right-2.5 sm:right-3 top-1/2 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/75 text-white backdrop-blur-md transition hover:bg-amber-400 hover:text-slate-950"
+              >
+                <ChevronRight className="h-5 w-5" />
+              </button>
+            )}
+
+            {(onPrev || onNext) && (
+              <span className="sm:hidden absolute bottom-3 left-3.5 rounded-full bg-black/60 px-2.5 py-1 text-[10px] text-slate-300 backdrop-blur-sm">
+                Vuốt trái / phải để chuyển ảnh
+              </span>
+            )}
 
             <a
               href={image.secureUrl}
               target="_blank"
               rel="noopener noreferrer"
               title="Mở ảnh gốc kích thước đầy đủ trong tab mới"
-              className="absolute bottom-4 right-4 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/70 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur-md transition hover:bg-black/90"
+              className="absolute bottom-3 right-3.5 sm:bottom-4 sm:right-4 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/75 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur-md transition hover:bg-black/90"
             >
               <Maximize2 className="h-3.5 w-3.5" />
               Xem bản gốc
@@ -239,10 +319,10 @@ export function ImageDetailDialog({
           </div>
 
           {/* Right: Info, download & social share */}
-          <div className="flex max-h-[92dvh] flex-col border-t border-white/10 lg:border-l lg:border-t-0">
-            <div className="flex items-start justify-between gap-3 border-b border-white/10 px-5 py-4">
+          <div className="flex flex-col border-t border-white/10 lg:max-h-[92dvh] lg:border-l lg:border-t-0 pb-safe lg:pb-0">
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 px-4 py-3.5 sm:px-5 sm:py-4">
               <div className="min-w-0">
-                <h1 id={titleId} className="truncate text-lg font-semibold text-white">
+                <h1 id={titleId} className="truncate text-base sm:text-lg font-semibold text-white">
                   {image.title}
                 </h1>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-400">
@@ -261,13 +341,13 @@ export function ImageDetailDialog({
                 type="button"
                 onClick={() => dialogRef.current?.close()}
                 aria-label="Đóng xem chi tiết ảnh"
-                className="shrink-0 rounded-xl p-2 text-slate-400 transition hover:bg-white/10 hover:text-white"
+                className="hidden lg:inline-flex shrink-0 rounded-xl p-2 text-slate-400 transition hover:bg-white/10 hover:text-white"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+            <div className="flex-1 lg:overflow-y-auto p-4 sm:p-5 space-y-4 sm:space-y-5">
               {/* Primary Download Original CTA */}
               <div className="space-y-2">
                 <a
@@ -505,3 +585,4 @@ export function ImageDetailDialog({
     </dialog>
   );
 }
+

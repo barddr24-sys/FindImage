@@ -37,3 +37,4 @@ export function verifyWriteAccess(request: NextRequest): {
 
   return { ok: true };
 }
+

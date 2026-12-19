@@ -13,18 +13,26 @@ const beVietnamPro = Be_Vietnam_Pro({
 export const metadata: Metadata = {
   metadataBase: new URL(getSiteUrl()),
   title: {
-    default: "FindImage — Kho Lưu Trữ & Chia Sẻ Ảnh Chất Lượng Gốc",
+    default: "FindImage — Kho Thư Mục Ảnh Gốc & Chia Sẻ Zalo",
     template: "%s | FindImage",
   },
   description:
-    "Lưu trữ ảnh chất lượng gốc trên Cloudinary & MongoDB, tạo link chia sẻ đẹp cho Facebook, Zalo, Telegram, X và tải ảnh gốc về máy chỉ với 1 chạm.",
+    "Lưu trữ ảnh chất lượng gốc theo thư mục, sắp xếp sẵn thứ tự để chia sẻ đẹp qua Zalo, Facebook, Telegram và tải ảnh gốc về máy chỉ với 1 chạm.",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "FindImage",
+  },
+  formatDetection: {
+    telephone: false,
+  },
   openGraph: {
     type: "website",
     locale: "vi_VN",
     siteName: "FindImage",
-    title: "FindImage — Kho Lưu Trữ & Chia Sẻ Ảnh Chất Lượng Gốc",
+    title: "FindImage — Kho Thư Mục Ảnh Gốc & Chia Sẻ Zalo",
     description:
-      "Lưu trữ ảnh chất lượng gốc, chia sẻ nhanh qua mạng xã hội và tải về máy giữ nguyên độ phân giải.",
+      "Lưu trữ ảnh chất lượng gốc theo thư mục, chia sẻ nhanh qua Zalo & tải về máy giữ nguyên độ phân giải.",
   },
   twitter: {
     card: "summary_large_image",
@@ -32,9 +40,10 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#090b10",
+  themeColor: "#0b0d13",
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({
@@ -44,7 +53,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="vi" className={beVietnamPro.variable}>
-      <body className="font-sans antialiased selection:bg-indigo-500/30 selection:text-indigo-200">
+      <body className="font-sans antialiased selection:bg-amber-400/30 selection:text-amber-100">
         {children}
       </body>
     </html>

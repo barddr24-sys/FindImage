@@ -4,6 +4,9 @@
 
 ## Kiến trúc nổi bật (Tối ưu cho Vercel)
 
+* **Quản lý theo Thư mục kiểu Windows Explorer:** Hỗ trợ chọn **cả thư mục từ máy tính** (`webkitdirectory`), tự lấy tên thư mục và giữ nguyên thứ tự ảnh tự nhiên (`1, 2, 3...`), cho phép sắp xếp lại thứ tự trước và sau khi upload.
+* **Chia sẻ nguyên cả Thư mục qua Zalo / MXH (`/folders/[slug]`):** Gửi 1 link duy nhất cho người nhận — hiển thị sẵn đúng thứ tự đã sắp xếp (chế độ Lưới Explorer hoặc Cuộn dọc liền mạch), có ảnh preview Open Graph (`1200×630`) và hỗ trợ **Tải tất cả (.zip)** giữ nguyên 100% ảnh gốc.
+* **Tối ưu Mobile UI/UX & PWA:** Thanh thao tác cố định vùng ngón cái (Bottom Action Bar) hỗ trợ safe-area iOS/Zalo, vuốt trái/phải chuyển ảnh trong Lightbox, bottom-sheet tải ảnh lên, và `manifest.webmanifest` hỗ trợ "Thêm vào màn hình chính" như ứng dụng di động.
 * **Signed Direct Upload lên Cloudinary:** Backend Next.js (`/api/uploads/signature`) cấp chữ ký tạm thời để trình duyệt tải thẳng file gốc lên Cloudinary — **vượt qua giới hạn 4.5 MB body của Vercel Serverless** và hỗ trợ tối đa 10 MB/ảnh của gói Cloudinary Free mà vẫn giữ API Secret tuyệt mật trên server.
 * **Xác thực ảnh phía Server:** Trước khi lưu vào MongoDB (`POST /api/images`), backend gọi Cloudinary Admin API (`cloudinary.api.resource`) để xác minh file thật, độ phân giải thật và dung lượng thật.
 * **Hiển thị siêu nhẹ — Tải về 100% gốc:**
@@ -35,3 +38,4 @@ Kiểm tra nhanh trạng thái kết nối MongoDB & Cloudinary tại:
    * `ADMIN_PASSCODE` *(khuyên dùng khi public: đặt mật khẩu bảo vệ thao tác tải lên / chỉnh sửa / xóa ảnh)*
 4. Trong **MongoDB Atlas → Network Access**, thêm IP `0.0.0.0/0` để Vercel Serverless Functions kết nối được vào cluster.
 5. Bấm **Deploy**.
+

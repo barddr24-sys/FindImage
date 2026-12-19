@@ -6,6 +6,10 @@ import { deleteCloudinaryAsset } from "@/lib/cloudinary";
 import { verifyWriteAccess } from "@/lib/auth";
 import { ImageAssetModel, type ImageAssetDoc } from "@/models/ImageAsset";
 import { getImageById, normalizeTags } from "@/lib/images.service";
+import {
+  ensureFolderByName,
+  getNextSortOrderForFolder,
+} from "@/lib/folders.service";
 import { serializeImage } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -92,7 +96,12 @@ export async function PATCH(
     if (parsed.data.title !== undefined) updateFields.title = parsed.data.title;
     if (parsed.data.description !== undefined)
       updateFields.description = parsed.data.description;
-    if (parsed.data.album !== undefined) updateFields.album = parsed.data.album;
+    if (parsed.data.album !== undefined) {
+      const targetFolder = await ensureFolderByName(parsed.data.album);
+      updateFields.album = targetFolder.name;
+      updateFields.folderId = targetFolder._id;
+      updateFields.sortOrder = await getNextSortOrderForFolder(targetFolder._id);
+    }
     if (parsed.data.tags !== undefined)
       updateFields.tags = normalizeTags(parsed.data.tags);
 
@@ -168,3 +177,4 @@ export async function DELETE(
     );
   }
 }
+

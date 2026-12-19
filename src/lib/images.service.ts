@@ -2,6 +2,7 @@ import mongoose, { type FilterQuery, type SortOrder } from "mongoose";
 import { connectToDatabase } from "@/lib/mongodb";
 import { ImageAssetModel, type ImageAssetDoc } from "@/models/ImageAsset";
 import { isPasscodeRequired } from "@/lib/auth";
+import { listFolderSummaries } from "@/lib/folders.service";
 import {
   serializeImage,
   type GalleryResponseDTO,
@@ -12,7 +13,7 @@ export interface QueryImagesParams {
   q?: string;
   album?: string;
   tag?: string;
-  sort?: "newest" | "downloads" | "views";
+  sort?: "order" | "newest" | "downloads" | "views";
   page?: number;
   limit?: number;
 }
@@ -69,13 +70,14 @@ export async function queryGallery(
   }
 
   const sortMap: Record<string, Record<string, SortOrder>> = {
+    order: { sortOrder: 1, createdAt: 1 },
     newest: { createdAt: -1 },
     downloads: { downloadCount: -1, createdAt: -1 },
     views: { viewCount: -1, createdAt: -1 },
   };
   const sortOption = sortMap[params.sort || "newest"] || sortMap.newest;
 
-  const [docs, total, albumAgg, tagAgg, statsAgg] = await Promise.all([
+  const [docs, total, albumAgg, tagAgg, statsAgg, folders] = await Promise.all([
     ImageAssetModel.find(filter)
       .sort(sortOption)
       .skip(skip)
@@ -110,12 +112,14 @@ export async function queryGallery(
         },
       },
     ]),
+    listFolderSummaries(trimmedQ),
   ]);
 
   const statsRow = statsAgg[0];
 
   return {
     items: docs.map(serializeImage),
+    folders,
     pagination: {
       page,
       limit,
@@ -130,6 +134,7 @@ export async function queryGallery(
       .map((t) => ({ name: t._id, count: t.count })),
     stats: {
       totalImages: statsRow?.totalImages ?? 0,
+      totalFolders: folders.length,
       totalBytes: statsRow?.totalBytes ?? 0,
       totalDownloads: statsRow?.totalDownloads ?? 0,
       totalViews: statsRow?.totalViews ?? 0,

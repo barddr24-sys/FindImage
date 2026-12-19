@@ -132,3 +132,4 @@ export async function pingCloudinary(): Promise<boolean> {
   const res = await client.api.ping();
   return res?.status === "ok";
 }
+
