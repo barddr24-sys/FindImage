@@ -87,6 +87,13 @@ export function canBrowserShareFiles(): boolean {
  *   that sort incoming shared media by newest timestamp OR by filename OR by array order
  *   all preserve the exact user-selected sequence.
  */
+function resolveFetchableUrl(image: ImageDTO): string {
+  if (image.resourceType === "raw") {
+    return `/api/images/${image.id}/preview?mode=blob`;
+  }
+  return image.secureUrl;
+}
+
 export async function fetchImagesAsFiles(
   images: ImageDTO[],
   onProgress?: (loaded: number, total: number) => void,
@@ -98,9 +105,11 @@ export async function fetchImagesAsFiles(
   // Step 1: Download all blobs in parallel for speed (keeps iOS user gesture alive)
   const downloaded = await Promise.all(
     images.map(async (image) => {
-      const response = await fetch(image.secureUrl, { mode: "cors" });
+      const response = await fetch(resolveFetchableUrl(image), {
+        mode: image.resourceType === "raw" ? "same-origin" : "cors",
+      });
       if (!response.ok) {
-        throw new Error(`Không thể tải file ảnh "${image.title}".`);
+        throw new Error(`Không thể tải tệp "${image.title}".`);
       }
       const blob = await response.blob();
       completed += 1;
@@ -831,9 +840,11 @@ export async function downloadSelectedImageFiles(
 
   for (let i = 0; i < images.length; i += 1) {
     const img = images[i];
-    const res = await fetch(img.secureUrl, { mode: "cors" });
+    const res = await fetch(resolveFetchableUrl(img), {
+      mode: img.resourceType === "raw" ? "same-origin" : "cors",
+    });
     if (!res.ok) {
-      throw new Error(`Không thể tải ảnh "${img.title}".`);
+      throw new Error(`Không thể tải tệp "${img.title}".`);
     }
     const blob = await res.blob();
     const filename = buildOrderedAsciiFilename(img, i, images.length);

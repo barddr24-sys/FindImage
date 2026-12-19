@@ -29,6 +29,7 @@ import { formatDuration, getFileCategoryLabel } from "@/lib/fileTypes";
 import { getSiteUrl } from "@/lib/site";
 import { ShareActions } from "@/components/ShareActions";
 import { FileCategoryBadgeIcon } from "@/components/MediaPreviewTile";
+import { PdfViewer } from "@/components/PdfViewer";
 
 export const dynamic = "force-dynamic";
 
@@ -181,10 +182,10 @@ export default async function ImageDetailPage({
                 <audio src={image.secureUrl} controls className="w-full" />
               </div>
             ) : image.fileCategory === "pdf" ? (
-              <iframe
-                src={image.secureUrl}
-                title={image.title}
-                className="h-[72dvh] w-full rounded-xl border border-white/10 bg-white"
+              <PdfViewer
+                imageId={image.id}
+                title={image.originalFilename || image.title}
+                className="h-[74dvh]"
               />
             ) : (
               <div className="flex w-full max-w-md flex-col items-center gap-4 p-8 text-center">
@@ -205,15 +206,21 @@ export default async function ImageDetailPage({
               </div>
             )}
 
-            <a
-              href={image.secureUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/75 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-black"
-            >
-              <Maximize2 className="h-3.5 w-3.5" />
-              Mở file gốc
-            </a>
+            {image.fileCategory !== "pdf" && (
+              <a
+                href={
+                  image.resourceType === "raw"
+                    ? `/api/images/${image.id}/preview`
+                    : image.secureUrl
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/75 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-black"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+                Mở toàn màn hình
+              </a>
+            )}
           </div>
 
           {/* Info & Share sidebar */}

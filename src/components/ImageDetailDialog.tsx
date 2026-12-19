@@ -29,6 +29,7 @@ import { formatDuration, getFileCategoryLabel } from "@/lib/fileTypes";
 import type { ImageDTO } from "@/lib/types";
 import { ShareActions } from "./ShareActions";
 import { FileCategoryBadgeIcon } from "./MediaPreviewTile";
+import { PdfViewer } from "./PdfViewer";
 
 interface ImageDetailDialogProps {
   image: ImageDTO | null;
@@ -335,11 +336,11 @@ export function ImageDetailDialog({
                 />
               </div>
             ) : image.fileCategory === "pdf" ? (
-              <iframe
+              <PdfViewer
                 key={image.id}
-                src={image.secureUrl}
-                title={image.title}
-                className="h-[54dvh] lg:h-[82dvh] w-full rounded-xl sm:rounded-2xl border border-white/10 bg-white"
+                imageId={image.id}
+                title={image.originalFilename || image.title}
+                className="h-[58dvh] lg:h-[82dvh]"
               />
             ) : (
               <div className="flex w-full max-w-md flex-col items-center gap-4 rounded-3xl border border-white/10 bg-white/[0.03] p-8 text-center shadow-2xl">
@@ -386,16 +387,22 @@ export function ImageDetailDialog({
               </span>
             )}
 
-            <a
-              href={image.secureUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Mở ảnh gốc kích thước đầy đủ trong tab mới"
-              className="absolute bottom-3 right-3.5 sm:bottom-4 sm:right-4 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/75 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur-md transition hover:bg-black/90"
-            >
-              <Maximize2 className="h-3.5 w-3.5" />
-              Xem bản gốc
-            </a>
+            {image.fileCategory !== "pdf" && (
+              <a
+                href={
+                  image.resourceType === "raw"
+                    ? `/api/images/${image.id}/preview`
+                    : image.secureUrl
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Mở tệp gốc trong tab mới"
+                className="absolute bottom-3 right-3.5 sm:bottom-4 sm:right-4 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/75 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur-md transition hover:bg-black/90"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+                Mở toàn màn hình
+              </a>
+            )}
           </div>
 
           {/* Right: Info, download & social share */}

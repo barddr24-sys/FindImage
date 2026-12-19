@@ -159,6 +159,26 @@ export async function deleteCloudinaryAsset(
   });
 }
 
+export function getAuthenticatedAssetUrl(
+  publicId: string,
+  resourceType: CloudinaryResourceType = "raw",
+  options?: {
+    attachment?: boolean;
+    expiresInSeconds?: number;
+  }
+): string {
+  const client = getCloudinaryClient();
+  const expiresAt =
+    Math.floor(Date.now() / 1000) + (options?.expiresInSeconds ?? 300);
+
+  return client.utils.private_download_url(publicId, "", {
+    resource_type: resourceType,
+    type: "upload",
+    attachment: Boolean(options?.attachment),
+    expires_at: expiresAt,
+  });
+}
+
 export async function pingCloudinary(): Promise<boolean> {
   const client = getCloudinaryClient();
   const res = await client.api.ping();

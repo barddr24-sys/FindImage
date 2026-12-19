@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectToDatabase } from "@/lib/mongodb";
+import { getAuthenticatedAssetUrl } from "@/lib/cloudinary";
 import { ImageAssetModel, type ImageAssetDoc } from "@/models/ImageAsset";
 import {
   buildOriginalDownloadUrl,
@@ -42,33 +43,48 @@ export async function GET(
         ? doc.resourceType
         : "image";
 
-    // For raw files (PDF, DOCX, XLSX, ZIP, TXT...) <= 4 MB, stream with exact UTF-8 Content-Disposition
-    // so browsers save it directly with its original Vietnamese filename instead of opening raw bytes.
-    if (resourceType === "raw" && doc.bytes <= 4 * 1024 * 1024) {
-      const upstream = await fetch(doc.secureUrl);
-      if (upstream.ok && upstream.body) {
-        const rawFilename = doc.originalFilename || `${doc.title}.${doc.format}`;
-        const ext = doc.format ? `.${doc.format}` : "";
-        const asciiFallback = `${sanitizeDownloadFilename(rawFilename)}${
-          rawFilename.includes(".") ? "" : ext
-        }`;
-        const utf8Encoded = encodeURIComponent(rawFilename);
+    // For raw files (PDF, ZIP, DOCX, XLSX, TXT...), always use authenticated Cloudinary download URL
+    // so PDFs/ZIPs work reliably even on Cloudinary Free default ACL.
+    if (resourceType === "raw") {
+      const signedUrl = getAuthenticatedAssetUrl(doc.publicId, "raw", {
+        attachment: true,
+        expiresInSeconds: 300,
+      });
 
-        return new NextResponse(upstream.body, {
-          status: 200,
-          headers: {
-            "Content-Type":
-              doc.mimeType ||
-              upstream.headers.get("content-type") ||
-              "application/octet-stream",
-            "Content-Disposition": `attachment; filename="${asciiFallback}"; filename*=UTF-8''${utf8Encoded}`,
-            "Cache-Control": "no-store",
-          },
-        });
+      if (doc.bytes <= 4.2 * 1024 * 1024) {
+        const upstream = await fetch(signedUrl);
+        if (upstream.ok && upstream.body) {
+          const rawFilename =
+            doc.originalFilename || `${doc.title}.${doc.format}`;
+          const ext = doc.format ? `.${doc.format}` : "";
+          const asciiFallback = `${sanitizeDownloadFilename(rawFilename)}${
+            rawFilename.includes(".") ? "" : ext
+          }`;
+          const utf8Encoded = encodeURIComponent(rawFilename);
+
+          return new NextResponse(upstream.body, {
+            status: 200,
+            headers: {
+              "Content-Type":
+                doc.fileCategory === "pdf"
+                  ? "application/pdf"
+                  : doc.mimeType ||
+                    upstream.headers.get("content-type") ||
+                    "application/octet-stream",
+              "Content-Disposition": `attachment; filename="${asciiFallback}"; filename*=UTF-8''${utf8Encoded}`,
+              "Cache-Control": "no-store",
+            },
+          });
+        }
       }
+
+      return NextResponse.redirect(signedUrl, {
+        status: 302,
+        headers: { "Cache-Control": "no-store" },
+      });
     }
 
-    // For images, videos (up to 100 MB), and larger raw files, redirect directly to Cloudinary CDN
+    // For images & videos (up to 100 MB), redirect directly to Cloudinary CDN with fl_attachment
     const downloadUrl = buildOriginalDownloadUrl(
       doc.secureUrl,
       doc.originalFilename || doc.title,
