@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getFolderBySlugOrId } from "@/lib/folders.service";
+import { after } from "next/server";
+import {
+  getCachedFolderDetail,
+  incrementFolderViewCount,
+} from "@/lib/folders.service";
 import { buildOgImageUrl, formatBytes } from "@/lib/imageUrls";
 import { getSiteUrl } from "@/lib/site";
 import { FolderDetailClient } from "@/components/FolderDetailClient";
@@ -13,7 +17,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const detail = await getFolderBySlugOrId(slug).catch(() => null);
+  const detail = await getCachedFolderDetail(slug).catch(() => null);
 
   if (!detail) {
     return {
@@ -76,11 +80,16 @@ export default async function FolderPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const detail = await getFolderBySlugOrId(slug, { incrementView: true });
+  const detail = await getCachedFolderDetail(slug);
 
   if (!detail) {
     notFound();
   }
+
+  // Non-blocking view increment AFTER HTML streams to user (0ms added latency)
+  after(() => {
+    void incrementFolderViewCount(detail.folder.id).catch(() => {});
+  });
 
   return <FolderDetailClient initialDetail={detail} />;
 }

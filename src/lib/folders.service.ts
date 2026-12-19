@@ -1,3 +1,4 @@
+import { cache } from "react";
 import mongoose from "mongoose";
 import { connectToDatabase } from "@/lib/mongodb";
 import { FolderModel, type FolderDoc } from "@/models/Folder";
@@ -8,6 +9,9 @@ import {
   type FolderDetailDTO,
   type FolderSummaryDTO,
 } from "@/lib/types";
+
+// Run legacy orphan backfill at most once per server runtime instead of on every page load
+let orphanBackfillCompleted = false;
 
 export function slugifyVietnamese(input: string): string {
   const normalized = input
@@ -75,30 +79,35 @@ export async function ensureFolderByName(
 export async function listFolderSummaries(search?: string): Promise<FolderSummaryDTO[]> {
   await connectToDatabase();
 
-  // Ensure legacy images without folderId are attached to a real Folder document
-  const orphanAlbums = await ImageAssetModel.distinct("album", {
-    folderId: { $exists: false },
-  });
-  const nullFolderAlbums = await ImageAssetModel.distinct("album", {
-    folderId: null,
-  });
-  const missingAlbums = Array.from(
-    new Set(
-      [...orphanAlbums, ...nullFolderAlbums].filter(
-        (v): v is string => typeof v === "string" && v.trim().length > 0
+  // One-time backfill for legacy docs missing folderId (eliminates 2 full scans per page load)
+  if (!orphanBackfillCompleted) {
+    const [orphanAlbums, nullFolderAlbums] = await Promise.all([
+      ImageAssetModel.distinct("album", { folderId: { $exists: false } }),
+      ImageAssetModel.distinct("album", { folderId: null }),
+    ]);
+    const missingAlbums = Array.from(
+      new Set(
+        [...orphanAlbums, ...nullFolderAlbums].filter(
+          (v): v is string => typeof v === "string" && v.trim().length > 0
+        )
       )
-    )
-  );
-
-  for (const albumName of missingAlbums) {
-    const folder = await ensureFolderByName(albumName);
-    await ImageAssetModel.updateMany(
-      {
-        album: albumName,
-        $or: [{ folderId: { $exists: false } }, { folderId: null }],
-      },
-      { $set: { folderId: folder._id, album: folder.name } }
     );
+
+    if (missingAlbums.length > 0) {
+      await Promise.all(
+        missingAlbums.map(async (albumName) => {
+          const folder = await ensureFolderByName(albumName);
+          await ImageAssetModel.updateMany(
+            {
+              album: albumName,
+              $or: [{ folderId: { $exists: false } }, { folderId: null }],
+            },
+            { $set: { folderId: folder._id, album: folder.name } }
+          );
+        })
+      );
+    }
+    orphanBackfillCompleted = true;
   }
 
   const folderFilter: Record<string, unknown> = {};
@@ -253,6 +262,20 @@ export async function getFolderBySlugOrId(
     images,
     passcodeRequired: isPasscodeRequired(),
   };
+}
+
+// Per-request React.cache() deduplication so generateMetadata + Page share 1 DB read instead of 2
+export const getCachedFolderDetail = cache(async (slugOrId: string) => {
+  return getFolderBySlugOrId(slugOrId, { incrementView: false });
+});
+
+export async function incrementFolderViewCount(folderId: string): Promise<void> {
+  if (!mongoose.Types.ObjectId.isValid(folderId)) return;
+  await connectToDatabase();
+  await FolderModel.updateOne(
+    { _id: new mongoose.Types.ObjectId(folderId) },
+    { $inc: { viewCount: 1 } }
+  );
 }
 
 export async function updateFolderMetadata(

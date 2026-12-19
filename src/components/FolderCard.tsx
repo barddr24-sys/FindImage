@@ -38,15 +38,15 @@ export function FolderCard({
   }
 
   return (
-    <div className="@container group relative flex flex-col rounded-2xl border border-white/8 bg-[#161922] p-3 sm:p-4 transition duration-200 hover:border-amber-400/40 hover:bg-[#1b1f2c] active:scale-[0.99] hover:shadow-xl hover:shadow-black/40">
+    <div className="card-cv @container group relative flex flex-col rounded-2xl border border-white/8 bg-[#161922] p-3 sm:p-4 transition-colors duration-150 hover:border-amber-400/40 hover:bg-[#1b1f2c]">
       {/* Top-right quick actions (desktop hover; mobile has dedicated bottom row for easy thumb tap) */}
-      <div className="hidden sm:flex absolute right-3 top-3 z-20 items-center gap-1 opacity-0 transition group-hover:opacity-100">
+      <div className="hidden sm:flex absolute right-3 top-3 z-20 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
         <button
           type="button"
           onClick={handleCopyLink}
           title="Copy link chia sẻ thư mục (Zalo, Facebook...)"
           aria-label={`Copy link thư mục ${folder.name}`}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/75 text-slate-100 backdrop-blur-md transition hover:bg-amber-400 hover:text-slate-950"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/80 text-slate-100 transition hover:bg-amber-400 hover:text-slate-950"
         >
           {copied ? (
             <Check className="h-3.5 w-3.5 text-emerald-400" />
@@ -65,7 +65,7 @@ export function FolderCard({
             }}
             title="Chia sẻ thư mục"
             aria-label={`Chia sẻ thư mục ${folder.name}`}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/75 text-slate-100 backdrop-blur-md transition hover:bg-indigo-500"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/80 text-slate-100 transition hover:bg-indigo-500"
           >
             <Share2 className="h-3.5 w-3.5" />
           </button>
@@ -74,6 +74,7 @@ export function FolderCard({
 
       <Link
         href={`/folders/${folder.slug}`}
+        prefetch={true}
         className="flex flex-1 flex-col items-center focus:outline-none"
       >
         {/* Fluid aspect-ratio Explorer yellow folder that scales cleanly from 360px mobile to desktop */}
@@ -81,16 +82,17 @@ export function FolderCard({
           {/* Folder back tab */}
           <div className="absolute left-0 top-0 h-[14%] w-[38%] rounded-t-lg sm:rounded-t-xl bg-gradient-to-b from-[#f7c948] to-[#e6ac24]" />
           {/* Folder back body */}
-          <div className="absolute inset-x-0 top-[10%] bottom-0 rounded-xl sm:rounded-2xl rounded-tl-none bg-gradient-to-b from-[#e8ae24] to-[#c98b14] shadow-inner" />
+          <div className="absolute inset-x-0 top-[10%] bottom-0 rounded-xl sm:rounded-2xl rounded-tl-none bg-gradient-to-b from-[#e8ae24] to-[#c98b14]" />
 
           {/* Second image peeking slightly behind */}
           {secondPreview && (
-            <div className="absolute left-[10%] right-[10%] top-[10%] h-[56%] -rotate-2 overflow-hidden rounded-md sm:rounded-lg border border-white/30 bg-slate-900 shadow-md transition duration-300 group-hover:-translate-y-1.5 group-hover:-rotate-3">
+            <div className="absolute left-[10%] right-[10%] top-[10%] h-[56%] -rotate-2 overflow-hidden rounded-md sm:rounded-lg border border-white/30 bg-slate-900 shadow-sm transition-transform duration-200 group-hover:-translate-y-1">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={buildThumbnailUrl(secondPreview.secureUrl, 400)}
+                src={buildThumbnailUrl(secondPreview.secureUrl, 280, "eco")}
                 alt=""
                 loading="lazy"
+                decoding="async"
                 className="h-full w-full object-cover opacity-85"
               />
             </div>
@@ -98,15 +100,16 @@ export function FolderCard({
 
           {/* Primary image tucked cleanly inside folder pocket */}
           {firstPreview ? (
-            <div className="absolute left-[6%] right-[6%] top-[14%] h-[66%] overflow-hidden rounded-md sm:rounded-lg border border-white/40 bg-white shadow-lg transition duration-300 group-hover:-translate-y-2">
+            <div className="absolute left-[6%] right-[6%] top-[14%] h-[66%] overflow-hidden rounded-md sm:rounded-lg border border-white/40 bg-white shadow-md transition-transform duration-200 group-hover:-translate-y-1.5">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={buildThumbnailUrl(firstPreview.secureUrl, 520)}
+                src={buildThumbnailUrl(firstPreview.secureUrl, 340, "good")}
                 alt={firstPreview.title}
                 width={firstPreview.width}
                 height={firstPreview.height}
                 fetchPriority={priority ? "high" : undefined}
                 loading={priority ? undefined : "lazy"}
+                decoding="async"
                 className="h-full w-full object-cover"
               />
             </div>

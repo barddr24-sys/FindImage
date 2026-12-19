@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { after } from "next/server";
 import {
   ArrowLeft,
   Calendar,
@@ -12,7 +13,10 @@ import {
   Share2,
   Tag,
 } from "lucide-react";
-import { getImageById } from "@/lib/images.service";
+import {
+  getCachedImageById,
+  incrementImageViewCount,
+} from "@/lib/images.service";
 import {
   buildOgImageUrl,
   buildThumbnailUrl,
@@ -29,7 +33,7 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const image = await getImageById(id).catch(() => null);
+  const image = await getCachedImageById(id).catch(() => null);
 
   if (!image) {
     return {
@@ -86,11 +90,15 @@ export default async function ImageDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const image = await getImageById(id, { incrementView: true });
+  const image = await getCachedImageById(id);
 
   if (!image) {
     notFound();
   }
+
+  after(() => {
+    void incrementImageViewCount(image.id).catch(() => {});
+  });
 
   return (
     <div className="min-h-[100dvh] bg-[#0b0d13] pb-24 sm:pb-10 text-slate-100">

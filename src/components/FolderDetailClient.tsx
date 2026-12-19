@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -49,8 +50,15 @@ import {
   shareOrDownloadPdf,
 } from "@/lib/shareFiles";
 import type { FolderDetailDTO, ImageDTO } from "@/lib/types";
-import { UploadDialog } from "./UploadDialog";
-import { ImageDetailDialog } from "./ImageDetailDialog";
+
+const UploadDialog = dynamic(
+  () => import("./UploadDialog").then((m) => m.UploadDialog),
+  { ssr: false }
+);
+const ImageDetailDialog = dynamic(
+  () => import("./ImageDetailDialog").then((m) => m.ImageDetailDialog),
+  { ssr: false }
+);
 
 interface FolderDetailClientProps {
   initialDetail: FolderDetailDTO;
@@ -615,8 +623,8 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
 
   return (
     <div className="min-h-[100dvh] bg-[#0b0d13] pb-28 sm:pb-24 text-slate-100">
-      {/* Compact Sticky Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-white/8 bg-[#0b0d13]/90 backdrop-blur-xl pt-safe">
+      {/* Compact Sticky Top Bar (avoid heavy mobile backdrop-blur for 60fps scroll) */}
+      <header className="sticky top-0 z-30 border-b border-white/8 bg-[#0b0d13]/96 sm:bg-[#0b0d13]/88 sm:backdrop-blur-md pt-safe">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2.5 px-3.5 py-3 sm:px-6 lg:px-8">
           <div className="flex items-center gap-2.5 min-w-0">
             <Link
@@ -1179,7 +1187,7 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                   onClick={
                     selectMode ? () => toggleSelectImage(image.id) : undefined
                   }
-                  className={`group relative flex flex-col rounded-2xl border p-2 sm:p-3 transition ${
+                  className={`card-cv group relative flex flex-col rounded-2xl border p-2 sm:p-3 transition-colors ${
                     selectMode ? "cursor-pointer select-none" : ""
                   } ${
                     isSelected
@@ -1188,7 +1196,7 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                   }`}
                 >
                   {/* Order badge #1, #2, #3... */}
-                  <span className="absolute left-3.5 top-3.5 sm:left-5 sm:top-5 z-10 inline-flex h-6 min-w-6 items-center justify-center rounded-lg border border-white/15 bg-black/75 px-1.5 text-[11px] font-bold text-amber-300 backdrop-blur-md">
+                  <span className="absolute left-3.5 top-3.5 sm:left-5 sm:top-5 z-10 inline-flex h-6 min-w-6 items-center justify-center rounded-lg border border-white/15 bg-black/80 px-1.5 text-[11px] font-bold text-amber-300">
                     {index + 1}
                   </span>
 
@@ -1199,14 +1207,14 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                       className={`absolute right-3.5 top-3.5 sm:right-5 sm:top-5 z-10 inline-flex h-7 w-7 items-center justify-center rounded-full border-2 text-xs font-bold shadow-lg transition ${
                         isSelected
                           ? "border-blue-300 bg-blue-500 text-white scale-105"
-                          : "border-white/70 bg-black/50 text-transparent backdrop-blur-sm"
+                          : "border-white/70 bg-black/60 text-transparent"
                       }`}
                     >
                       {isSelected ? selectedOrder + 1 : ""}
                     </span>
                   ) : (
                     !reorderMode && (
-                      <div className="absolute right-3.5 top-3.5 sm:right-5 sm:top-5 z-10 flex items-center gap-1.5 opacity-100 sm:opacity-0 transition group-hover:opacity-100">
+                      <div className="absolute right-3.5 top-3.5 sm:right-5 sm:top-5 z-10 flex items-center gap-1.5 opacity-100 sm:opacity-0 transition-opacity group-hover:opacity-100">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -1215,7 +1223,7 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                           }}
                           title="Sao chép ảnh (dán Ctrl+V vào Zalo)"
                           aria-label={`Sao chép ảnh ${image.title}`}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/75 text-white shadow-md backdrop-blur-md transition hover:bg-indigo-500"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/80 text-white shadow-sm transition hover:bg-indigo-500"
                         >
                           {copiedCardId === image.id ? (
                             <Check className="h-4 w-4 text-emerald-400" />
@@ -1229,7 +1237,7 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                           onClick={(e) => e.stopPropagation()}
                           title="Tải ảnh gốc về máy"
                           aria-label={`Tải ảnh gốc ${image.title}`}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/95 text-slate-950 shadow-md transition hover:bg-emerald-400"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/95 text-slate-950 shadow-sm transition hover:bg-emerald-400"
                         >
                           <Download className="h-4 w-4" />
                         </a>
@@ -1252,16 +1260,16 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={buildThumbnailUrl(image.secureUrl, 900)}
+                      src={buildThumbnailUrl(image.secureUrl, 600, "good")}
                       srcSet={buildResponsiveSrcSet(image.secureUrl)}
-                      sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                      sizes="(max-width: 640px) 48vw, (max-width: 1024px) 32vw, 24vw"
                       alt={image.title}
                       width={image.width}
                       height={image.height}
                       fetchPriority={isHighPriority ? "high" : undefined}
                       loading={isHighPriority ? undefined : "lazy"}
                       decoding="async"
-                      className={`max-h-full max-w-full rounded-md object-contain shadow-md transition duration-300 ${
+                      className={`max-h-full max-w-full rounded-md object-contain transition-transform duration-200 ${
                         isSelected ? "scale-[0.97]" : "group-hover:scale-[1.02]"
                       }`}
                     />
@@ -1668,54 +1676,60 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
         </div>
       )}
 
-      <UploadDialog
-        open={uploadOpen}
-        onClose={() => setUploadOpen(false)}
-        existingAlbums={[folder.name]}
-        defaultAlbum={folder.name}
-        startingSortOrder={images.length}
-        initialFiles={pastedUploadFiles}
-        onInitialFilesConsumed={() => setPastedUploadFiles([])}
-        passcodeRequired={passcodeRequired}
-        savedPasscode={savedPasscode}
-        onSavePasscode={setSavedPasscode}
-        onUploaded={() => {
-          void refreshFolder();
-        }}
-      />
+      {uploadOpen && (
+        <UploadDialog
+          open={uploadOpen}
+          onClose={() => setUploadOpen(false)}
+          existingAlbums={[folder.name]}
+          defaultAlbum={folder.name}
+          startingSortOrder={images.length}
+          initialFiles={pastedUploadFiles}
+          onInitialFilesConsumed={() => setPastedUploadFiles([])}
+          passcodeRequired={passcodeRequired}
+          savedPasscode={savedPasscode}
+          onSavePasscode={setSavedPasscode}
+          onUploaded={() => {
+            void refreshFolder();
+            router.refresh();
+          }}
+        />
+      )}
 
-      <ImageDetailDialog
-        image={activeImage}
-        onClose={() => setActiveIndex(null)}
-        passcodeRequired={passcodeRequired}
-        savedPasscode={savedPasscode}
-        onSavePasscode={setSavedPasscode}
-        positionLabel={
-          activeIndex !== null
-            ? `${activeIndex + 1} / ${images.length}`
-            : undefined
-        }
-        onPrev={
-          activeIndex !== null && activeIndex > 0
-            ? () => setActiveIndex(activeIndex - 1)
-            : undefined
-        }
-        onNext={
-          activeIndex !== null && activeIndex < images.length - 1
-            ? () => setActiveIndex(activeIndex + 1)
-            : undefined
-        }
-        onUpdated={(updated) => {
-          setImages((prev) =>
-            prev.map((img) => (img.id === updated.id ? updated : img))
-          );
-        }}
-        onDeleted={(deletedId) => {
-          setActiveIndex(null);
-          setImages((prev) => prev.filter((img) => img.id !== deletedId));
-          void refreshFolder();
-        }}
-      />
+      {activeImage && (
+        <ImageDetailDialog
+          image={activeImage}
+          onClose={() => setActiveIndex(null)}
+          passcodeRequired={passcodeRequired}
+          savedPasscode={savedPasscode}
+          onSavePasscode={setSavedPasscode}
+          positionLabel={
+            activeIndex !== null
+              ? `${activeIndex + 1} / ${images.length}`
+              : undefined
+          }
+          onPrev={
+            activeIndex !== null && activeIndex > 0
+              ? () => setActiveIndex(activeIndex - 1)
+              : undefined
+          }
+          onNext={
+            activeIndex !== null && activeIndex < images.length - 1
+              ? () => setActiveIndex(activeIndex + 1)
+              : undefined
+          }
+          onUpdated={(updated) => {
+            setImages((prev) =>
+              prev.map((img) => (img.id === updated.id ? updated : img))
+            );
+          }}
+          onDeleted={(deletedId) => {
+            setActiveIndex(null);
+            setImages((prev) => prev.filter((img) => img.id !== deletedId));
+            void refreshFolder();
+            router.refresh();
+          }}
+        />
+      )}
     </div>
   );
 }

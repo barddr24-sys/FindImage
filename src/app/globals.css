@@ -50,6 +50,12 @@ dialog::backdrop {
   padding-top: env(safe-area-inset-top);
 }
 
+/* Mobile scroll performance: skip layout/paint for off-screen gallery cards */
+.card-cv {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+}
+
 /* Smooth subtle scrollbars on desktop */
 * {
   scrollbar-width: thin;

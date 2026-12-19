@@ -1,4 +1,3 @@
-import JSZip from "jszip";
 import type { ImageDTO } from "@/lib/types";
 
 export type FileShareResult =
@@ -802,6 +801,7 @@ export async function downloadSelectedImageFiles(
     return;
   }
 
+  const { default: JSZip } = await import("jszip");
   const zip = new JSZip();
   const folderInZip = zip.folder(zipBaseName) || zip;
 

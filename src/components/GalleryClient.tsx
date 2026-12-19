@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -50,9 +51,16 @@ import type {
   GalleryResponseDTO,
   ImageDTO,
 } from "@/lib/types";
-import { UploadDialog } from "./UploadDialog";
-import { ImageDetailDialog } from "./ImageDetailDialog";
 import { FolderCard } from "./FolderCard";
+
+const UploadDialog = dynamic(
+  () => import("./UploadDialog").then((m) => m.UploadDialog),
+  { ssr: false }
+);
+const ImageDetailDialog = dynamic(
+  () => import("./ImageDetailDialog").then((m) => m.ImageDetailDialog),
+  { ssr: false }
+);
 
 interface GalleryClientProps {
   initialData: GalleryResponseDTO | null;
@@ -449,8 +457,8 @@ export function GalleryClient({
         className="pointer-events-none fixed inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_at_top,_rgba(245,158,11,0.12),_transparent_70%)]"
       />
 
-      {/* Sticky Top Navbar — Clean & compact on mobile */}
-      <header className="sticky top-0 z-30 border-b border-white/8 bg-[#0b0d13]/88 backdrop-blur-xl pt-safe">
+      {/* Sticky Top Navbar — fast solid surface on mobile (zero GPU blur lag) */}
+      <header className="sticky top-0 z-30 border-b border-white/8 bg-[#0b0d13]/96 sm:bg-[#0b0d13]/88 sm:backdrop-blur-md pt-safe">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 shadow-lg shadow-amber-950/40">
@@ -843,16 +851,16 @@ export function GalleryClient({
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
-                          src={buildThumbnailUrl(image.secureUrl, 800)}
+                          src={buildThumbnailUrl(image.secureUrl, 600, "good")}
                           srcSet={buildResponsiveSrcSet(image.secureUrl)}
-                          sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                          sizes="(max-width: 640px) 48vw, (max-width: 1024px) 32vw, 24vw"
                           alt={image.title}
                           width={image.width}
                           height={image.height}
                           fetchPriority={isHighPriority ? "high" : undefined}
                           loading={isHighPriority ? undefined : "lazy"}
                           decoding="async"
-                          className="max-h-full max-w-full rounded-lg object-contain transition duration-300 group-hover:scale-[1.03]"
+                          className="max-h-full max-w-full rounded-lg object-contain transition-transform duration-200 group-hover:scale-[1.02]"
                         />
                       </button>
 
@@ -862,13 +870,13 @@ export function GalleryClient({
                           className={`absolute right-2.5 top-2.5 z-10 inline-flex h-7 w-7 items-center justify-center rounded-full border-2 text-xs font-bold shadow-lg transition ${
                             isSelected
                               ? "border-blue-300 bg-blue-500 text-white scale-105"
-                              : "border-white/70 bg-black/50 text-transparent backdrop-blur-sm"
+                              : "border-white/70 bg-black/60 text-transparent"
                           }`}
                         >
                           {isSelected ? selectedOrder + 1 : ""}
                         </span>
                       ) : (
-                        <div className="absolute right-2 top-2 flex items-center gap-1.5 opacity-100 sm:opacity-0 transition group-hover:opacity-100">
+                        <div className="absolute right-2 top-2 flex items-center gap-1.5 opacity-100 sm:opacity-0 transition-opacity group-hover:opacity-100">
                           <button
                             type="button"
                             onClick={(e) => {
@@ -877,7 +885,7 @@ export function GalleryClient({
                             }}
                             title="Sao chép ảnh (dán Ctrl+V vào Zalo)"
                             aria-label={`Sao chép ảnh ${image.title}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/75 text-white backdrop-blur-md hover:bg-indigo-500"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/80 text-white hover:bg-indigo-500"
                           >
                             {copiedCardId === image.id ? (
                               <Check className="h-3.5 w-3.5 text-emerald-400" />
@@ -893,7 +901,7 @@ export function GalleryClient({
                             }}
                             title="Chia sẻ link ảnh"
                             aria-label={`Chia sẻ ${image.title}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/75 text-white backdrop-blur-md hover:bg-blue-500"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/80 text-white hover:bg-blue-500"
                           >
                             <Share2 className="h-3.5 w-3.5" />
                           </button>
@@ -902,7 +910,7 @@ export function GalleryClient({
                             onClick={(e) => e.stopPropagation()}
                             title="Tải ảnh gốc"
                             aria-label={`Tải ảnh gốc ${image.title}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/95 text-slate-950 backdrop-blur-md hover:bg-emerald-400"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/95 text-slate-950 hover:bg-emerald-400"
                           >
                             <Download className="h-3.5 w-3.5" />
                           </a>
@@ -1212,55 +1220,61 @@ export function GalleryClient({
         </div>
       )}
 
-      <UploadDialog
-        open={uploadOpen}
-        onClose={() => setUploadOpen(false)}
-        existingAlbums={folders.map((f) => f.name)}
-        initialFiles={pastedUploadFiles}
-        onInitialFilesConsumed={() => setPastedUploadFiles([])}
-        passcodeRequired={data?.passcodeRequired ?? false}
-        savedPasscode={savedPasscode}
-        onSavePasscode={setSavedPasscode}
-        onUploaded={(_items, folderSlug) => {
-          void fetchGallery({ page: 1 });
-          if (folderSlug) {
-            router.push(`/folders/${folderSlug}`);
-          }
-        }}
-      />
+      {uploadOpen && (
+        <UploadDialog
+          open={uploadOpen}
+          onClose={() => setUploadOpen(false)}
+          existingAlbums={folders.map((f) => f.name)}
+          initialFiles={pastedUploadFiles}
+          onInitialFilesConsumed={() => setPastedUploadFiles([])}
+          passcodeRequired={data?.passcodeRequired ?? false}
+          savedPasscode={savedPasscode}
+          onSavePasscode={setSavedPasscode}
+          onUploaded={(_items, folderSlug) => {
+            void fetchGallery({ page: 1 });
+            router.refresh();
+            if (folderSlug) {
+              router.push(`/folders/${folderSlug}`);
+            }
+          }}
+        />
+      )}
 
-      <ImageDetailDialog
-        image={activeImage}
-        onClose={() => setActiveImage(null)}
-        passcodeRequired={data?.passcodeRequired ?? false}
-        savedPasscode={savedPasscode}
-        onSavePasscode={setSavedPasscode}
-        onUpdated={(updated) => {
-          setActiveImage(updated);
-          setData((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  items: prev.items.map((item) =>
-                    item.id === updated.id ? updated : item
-                  ),
-                }
-              : prev
-          );
-        }}
-        onDeleted={(deletedId) => {
-          setActiveImage(null);
-          setData((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  items: prev.items.filter((item) => item.id !== deletedId),
-                }
-              : prev
-          );
-          void fetchGallery();
-        }}
-      />
+      {activeImage && (
+        <ImageDetailDialog
+          image={activeImage}
+          onClose={() => setActiveImage(null)}
+          passcodeRequired={data?.passcodeRequired ?? false}
+          savedPasscode={savedPasscode}
+          onSavePasscode={setSavedPasscode}
+          onUpdated={(updated) => {
+            setActiveImage(updated);
+            setData((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    items: prev.items.map((item) =>
+                      item.id === updated.id ? updated : item
+                    ),
+                  }
+                : prev
+            );
+          }}
+          onDeleted={(deletedId) => {
+            setActiveImage(null);
+            setData((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    items: prev.items.filter((item) => item.id !== deletedId),
+                  }
+                : prev
+            );
+            void fetchGallery();
+            router.refresh();
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import mongoose, { type FilterQuery, type SortOrder } from "mongoose";
 import { connectToDatabase } from "@/lib/mongodb";
 import { ImageAssetModel, type ImageAssetDoc } from "@/models/ImageAsset";
@@ -163,4 +164,18 @@ export async function getImageById(
 
   if (!doc) return null;
   return serializeImage(doc);
+}
+
+// Per-request deduplication between generateMetadata & Page component
+export const getCachedImageById = cache(async (id: string) => {
+  return getImageById(id, { incrementView: false });
+});
+
+export async function incrementImageViewCount(id: string): Promise<void> {
+  if (!mongoose.Types.ObjectId.isValid(id)) return;
+  await connectToDatabase();
+  await ImageAssetModel.updateOne(
+    { _id: new mongoose.Types.ObjectId(id) },
+    { $inc: { viewCount: 1 } }
+  );
 }

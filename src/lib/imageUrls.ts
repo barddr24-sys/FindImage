@@ -15,13 +15,18 @@ function injectTransform(secureUrl: string, transform: string): string {
   return `${prefix}${transform}/${rest}`;
 }
 
-export function buildThumbnailUrl(secureUrl: string, width = 800): string {
-  return injectTransform(secureUrl, `f_auto,q_auto,w_${width},c_limit`);
+export function buildThumbnailUrl(
+  secureUrl: string,
+  width = 640,
+  quality: "good" | "eco" | "auto" = "good"
+): string {
+  const qParam = quality === "auto" ? "q_auto" : `q_auto:${quality}`;
+  return injectTransform(secureUrl, `f_auto,${qParam},w_${width},c_limit`);
 }
 
 export function buildResponsiveSrcSet(secureUrl: string): string {
-  return [480, 800, 1200]
-    .map((w) => `${buildThumbnailUrl(secureUrl, w)} ${w}w`)
+  return [360, 600, 960]
+    .map((w) => `${buildThumbnailUrl(secureUrl, w, "good")} ${w}w`)
     .join(", ");
 }
 

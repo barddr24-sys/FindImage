@@ -17,20 +17,25 @@ import {
 } from "lucide-react";
 import { formatBytes } from "@/lib/imageUrls";
 import {
+  CLOUDINARY_MAX_BYTES,
+  ensureImageWithinLimit,
+} from "@/lib/imageCompressor";
+import {
   extractImagesFromClipboardEvent,
   readImagesFromSystemClipboard,
 } from "@/lib/shareFiles";
 import type { ImageDTO } from "@/lib/types";
 
-const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB Cloudinary Free limit
+const MAX_FILE_BYTES = CLOUDINARY_MAX_BYTES; // 10 MB Cloudinary Free limit
 
 interface QueuedFile {
   localId: string;
   file: File;
   previewUrl: string;
   title: string;
-  status: "ready" | "uploading" | "saving" | "done" | "error";
+  status: "ready" | "optimizing" | "uploading" | "saving" | "done" | "error";
   progress: number;
+  optimizedNote?: string;
   error?: string;
 }
 
@@ -279,16 +284,16 @@ export function UploadDialog({
         continue;
       }
 
-      const tooLarge = file.size > MAX_FILE_BYTES;
+      const needsAutoOptimize = file.size > MAX_FILE_BYTES;
       nextItems.push({
         localId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
         file,
         previewUrl: URL.createObjectURL(file),
         title: defaultTitleFromFilename(file.name),
-        status: tooLarge ? "error" : "ready",
+        status: "ready",
         progress: 0,
-        error: tooLarge
-          ? `Vượt giới hạn 10 MB gói Free Cloudinary (${formatBytes(file.size)}).`
+        optimizedNote: needsAutoOptimize
+          ? `Vượt 10 MB (${formatBytes(file.size)}) — sẽ tự nén giữ nét tối đa về ~9.8 MB`
           : undefined,
       });
     }
@@ -331,15 +336,12 @@ export function UploadDialog({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const uploadable = queue.filter(
+    const validItems = queue.filter(
       (item) => item.status === "ready" || item.status === "error"
-    );
-    const validItems = uploadable.filter(
-      (item) => item.file.size <= MAX_FILE_BYTES
     );
 
     if (validItems.length === 0) {
-      setGlobalError("Vui lòng chọn ít nhất 1 ảnh hợp lệ (tối đa 10 MB/ảnh).");
+      setGlobalError("Vui lòng chọn ít nhất 1 ảnh hợp lệ để tải lên.");
       return;
     }
 
@@ -369,6 +371,43 @@ export function UploadDialog({
     for (let idx = 0; idx < validItems.length; idx += 1) {
       const item = validItems[idx];
       try {
+        let fileToUpload = item.file;
+
+        // Auto-optimize ONLY if file exceeds Cloudinary's 10 MB limit (files <= 10 MB stay 100% original!)
+        if (fileToUpload.size > MAX_FILE_BYTES) {
+          setQueue((prev) =>
+            prev.map((q) =>
+              q.localId === item.localId
+                ? {
+                    ...q,
+                    status: "optimizing",
+                    progress: 0,
+                    error: undefined,
+                  }
+                : q
+            )
+          );
+
+          const opt = await ensureImageWithinLimit(
+            fileToUpload,
+            MAX_FILE_BYTES
+          );
+          fileToUpload = opt.file;
+
+          const qualityLabel = opt.qualityUsed
+            ? ` • chất lượng ${Math.round(opt.qualityUsed * 100)}%`
+            : "";
+          const note = `Đã tự tối ưu: ${formatBytes(opt.originalBytes)} → ${formatBytes(opt.finalBytes)}${qualityLabel}`;
+
+          setQueue((prev) =>
+            prev.map((q) =>
+              q.localId === item.localId
+                ? { ...q, file: fileToUpload, optimizedNote: note }
+                : q
+            )
+          );
+        }
+
         setQueue((prev) =>
           prev.map((q) =>
             q.localId === item.localId
@@ -391,7 +430,7 @@ export function UploadDialog({
         }
 
         const uploaded = await uploadFileDirectToCloudinary(
-          item.file,
+          fileToUpload,
           sigData,
           (percent) => {
             setQueue((prev) =>
@@ -412,11 +451,12 @@ export function UploadDialog({
 
         const payload: Record<string, unknown> = {
           publicId: uploaded.public_id,
-          title: item.title.trim() || defaultTitleFromFilename(item.file.name),
+          title:
+            item.title.trim() || defaultTitleFromFilename(fileToUpload.name),
           description: description.trim(),
           album: album.trim() || "Chung",
           tags: tagsInput,
-          originalFilename: item.file.name,
+          originalFilename: fileToUpload.name,
         };
 
         if (typeof startingSortOrder === "number") {
@@ -479,9 +519,7 @@ export function UploadDialog({
   }
 
   const readyCount = queue.filter(
-    (q) =>
-      q.status === "ready" ||
-      (q.status === "error" && q.file.size <= MAX_FILE_BYTES)
+    (q) => q.status === "ready" || q.status === "error"
   ).length;
 
   return (
@@ -516,7 +554,7 @@ export function UploadDialog({
               Tải thư mục hoặc nhiều ảnh lên
             </h1>
             <p className="truncate text-[11px] sm:text-xs text-slate-400">
-              Giữ nguyên thứ tự & 100% ảnh gốc (tối đa 10 MB/ảnh)
+              Ảnh ≤ 10 MB giữ 100% gốc • Ảnh &gt; 10 MB tự tối ưu sát 10 MB
             </p>
           </div>
         </div>
@@ -682,6 +720,11 @@ export function UploadDialog({
                       <span className="truncate">
                         {item.file.name} • {formatBytes(item.file.size)}
                       </span>
+                      {item.status === "optimizing" && (
+                        <span className="text-amber-300 font-medium">
+                          Đang tối ưu về &lt; 10 MB...
+                        </span>
+                      )}
                       {item.status === "uploading" && (
                         <span className="text-indigo-300 font-medium">
                           Đang tải {item.progress}%
@@ -699,11 +742,27 @@ export function UploadDialog({
                       )}
                     </div>
 
-                    {(item.status === "uploading" || item.status === "saving") && (
+                    {item.optimizedNote && !item.error && (
+                      <p className="text-[11px] text-amber-300/90">
+                        {item.optimizedNote}
+                      </p>
+                    )}
+
+                    {(item.status === "optimizing" ||
+                      item.status === "uploading" ||
+                      item.status === "saving") && (
                       <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all"
-                          style={{ width: `${item.progress}%` }}
+                          className={`h-full rounded-full transition-all ${
+                            item.status === "optimizing"
+                              ? "w-1/2 animate-pulse bg-amber-400"
+                              : "bg-gradient-to-r from-amber-400 to-emerald-400"
+                          }`}
+                          style={
+                            item.status === "optimizing"
+                              ? undefined
+                              : { width: `${item.progress}%` }
+                          }
                         />
                       </div>
                     )}
