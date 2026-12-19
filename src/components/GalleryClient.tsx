@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  Check,
   CheckSquare,
   CloudUpload,
   Copy,
@@ -81,6 +82,7 @@ export function GalleryClient({
   const [sendingSelected, setSendingSelected] = useState(false);
   const [mergingSelected, setMergingSelected] = useState(false);
   const [stepSendIndex, setStepSendIndex] = useState<number | null>(null);
+  const [zaloReverseFix, setZaloReverseFix] = useState(true);
   const [sendProgressText, setSendProgressText] = useState("");
   const [downloadingSelected, setDownloadingSelected] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState(0);
@@ -239,7 +241,8 @@ export function GalleryClient({
         selectedImages,
         (loaded, total) => {
           setSendProgressText(`Đang chuẩn bị ${loaded}/${total} ảnh...`);
-        }
+        },
+        { reverseOrder: selectedImages.length >= 2 && zaloReverseFix }
       );
 
       if (result.status === "shared") {
@@ -908,13 +911,64 @@ export function GalleryClient({
               </div>
             </div>
           ) : (
-            <div className="mx-auto max-w-3xl px-3.5 pt-3 sm:py-3.5 space-y-2">
+            <div className="mx-auto max-w-4xl px-3.5 py-2.5 sm:py-3 space-y-2">
+              {selectedImages.length >= 2 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setZaloReverseFix((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-medium transition ${
+                      zaloReverseFix
+                        ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200"
+                        : "border-white/15 bg-white/5 text-slate-400"
+                    }`}
+                  >
+                    <Check
+                      className={`h-3.5 w-3.5 ${
+                        zaloReverseFix ? "opacity-100" : "opacity-30"
+                      }`}
+                    />
+                    Chống Zalo đảo ngược ({zaloReverseFix ? "Bật" : "Tắt"})
+                  </button>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={mergingSelected}
+                      onClick={() => void handleMergeFromGallery()}
+                      className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/15 px-2.5 py-1 font-semibold text-amber-200 disabled:opacity-50"
+                    >
+                      {mergingSelected ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Đang ghép...
+                        </>
+                      ) : (
+                        <>
+                          <Layers className="h-3.5 w-3.5" />
+                          Ghép 1 ảnh
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setStepSendIndex(0)}
+                      className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-indigo-400/35 bg-indigo-500/15 px-2.5 py-1 font-semibold text-indigo-200"
+                    >
+                      <ListOrdered className="h-3.5 w-3.5" />
+                      Gửi lần lượt 1→{selectedImages.length}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
                   disabled={selectedImages.length === 0 || sendingSelected}
                   onClick={() => void handleSendSelectedFromGallery()}
-                  className="inline-flex flex-1 min-h-12 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-500 to-indigo-500 px-4 text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-45"
+                  className="inline-flex flex-1 min-h-11 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-500 to-indigo-500 px-4 text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-45"
                 >
                   {sendingSelected ? (
                     <>
@@ -937,7 +991,7 @@ export function GalleryClient({
                   <button
                     type="button"
                     onClick={() => void handleCopySingleFromGallery()}
-                    className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 px-3.5 text-xs font-semibold text-white"
+                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 px-3.5 text-xs font-semibold text-white"
                   >
                     <Copy className="h-4 w-4" />
                     Copy ảnh
@@ -948,7 +1002,7 @@ export function GalleryClient({
                   type="button"
                   disabled={selectedImages.length === 0 || downloadingSelected}
                   onClick={() => void handleDownloadSelectedFromGallery()}
-                  className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-emerald-500 px-3.5 text-xs font-bold text-slate-950 disabled:opacity-45"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-2xl bg-emerald-500 px-3.5 text-xs font-bold text-slate-950 disabled:opacity-45"
                 >
                   {downloadingSelected ? (
                     <>
@@ -968,38 +1022,6 @@ export function GalleryClient({
                   )}
                 </button>
               </div>
-
-              {selectedImages.length >= 2 && (
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={mergingSelected}
-                    onClick={() => void handleMergeFromGallery()}
-                    className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-400/15 px-3 text-xs font-semibold text-amber-200 disabled:opacity-50"
-                  >
-                    {mergingSelected ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        Đang ghép HD...
-                      </>
-                    ) : (
-                      <>
-                        <Layers className="h-3.5 w-3.5" />
-                        Ghép 1 ảnh đúng thứ tự
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setStepSendIndex(0)}
-                    className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-indigo-400/35 bg-indigo-500/15 px-3 text-xs font-semibold text-indigo-200"
-                  >
-                    <ListOrdered className="h-3.5 w-3.5" />
-                    Gửi lần lượt 1 → {selectedImages.length}
-                  </button>
-                </div>
-              )}
             </div>
           )}
         </div>

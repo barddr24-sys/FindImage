@@ -87,17 +87,18 @@ export async function fetchImagesAsFiles(
   );
 
   // Step 2: Build File[] sequentially with deterministic timestamps & ASCII filenames
-  const ordered = options?.reverseOrder
-    ? [...downloaded].reverse()
-    : downloaded;
+  const indexed = downloaded.map((entry, origIndex) => ({
+    ...entry,
+    origIndex,
+  }));
 
+  const ordered = options?.reverseOrder ? [...indexed].reverse() : indexed;
   const baseTimestamp = Date.now();
 
-  return ordered.map(({ image, blob }, index) => {
+  return ordered.map(({ image, blob, origIndex }) => {
     const mimeType = mimeFromFormat(image.format, blob.type);
-    const filename = buildOrderedAsciiFilename(image, index, total);
-    // Align index 0 as newest timestamp AND alphabetically first (`01_...`)
-    const lastModified = baseTimestamp - index * 2000;
+    const filename = buildOrderedAsciiFilename(image, origIndex, total);
+    const lastModified = baseTimestamp - origIndex * 2000;
     return new File([blob], filename, { type: mimeType, lastModified });
   });
 }

@@ -70,6 +70,8 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
   const [sendProgressText, setSendProgressText] = useState("");
   const [copyingPhoto, setCopyingPhoto] = useState(false);
   const [stepSendIndex, setStepSendIndex] = useState<number | null>(null);
+  // Zalo's Share Sheet reverses incoming multi-file arrays (LIFO); enabled by default so [1, 2] lands as [1, 2] in Zalo
+  const [zaloReverseFix, setZaloReverseFix] = useState(true);
 
   const [uploadOpen, setUploadOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
@@ -193,9 +195,13 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
     setErrorMsg(null);
 
     try {
-      const result = await shareImageFilesDirectly(list, (loaded, total) => {
-        setSendProgressText(`Đang chuẩn bị ${loaded}/${total} ảnh...`);
-      });
+      const result = await shareImageFilesDirectly(
+        list,
+        (loaded, total) => {
+          setSendProgressText(`Đang chuẩn bị ${loaded}/${total} ảnh...`);
+        },
+        { reverseOrder: list.length >= 2 && zaloReverseFix }
+      );
 
       if (result.status === "shared") {
         showToast(`Đã gửi ${result.count} ảnh gốc qua ứng dụng!`);
@@ -1310,14 +1316,66 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
               </div>
             </div>
           ) : (
-            <div className="mx-auto max-w-3xl px-3.5 pt-3 sm:py-3.5 space-y-2">
-              {/* Main row: Send together + Copy/Save */}
+            <div className="mx-auto max-w-4xl px-3.5 py-2.5 sm:py-3 space-y-2">
+              {/* Top utility row when >= 2 images selected: always visible, compact */}
+              {selectedImages.length >= 2 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setZaloReverseFix((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-medium transition ${
+                      zaloReverseFix
+                        ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200"
+                        : "border-white/15 bg-white/5 text-slate-400"
+                    }`}
+                  >
+                    <Check
+                      className={`h-3.5 w-3.5 ${
+                        zaloReverseFix ? "opacity-100" : "opacity-30"
+                      }`}
+                    />
+                    Chống Zalo đảo ngược ({zaloReverseFix ? "Bật" : "Tắt"})
+                  </button>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={mergingSelected}
+                      onClick={() => void handleMergeAndSendSelected()}
+                      className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/15 px-2.5 py-1 font-semibold text-amber-200 transition hover:bg-amber-400/25 disabled:opacity-50"
+                    >
+                      {mergingSelected ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Đang ghép...
+                        </>
+                      ) : (
+                        <>
+                          <Layers className="h-3.5 w-3.5" />
+                          Ghép 1 ảnh
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setStepSendIndex(0)}
+                      className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-indigo-400/35 bg-indigo-500/15 px-2.5 py-1 font-semibold text-indigo-200 transition hover:bg-indigo-500/25"
+                    >
+                      <ListOrdered className="h-3.5 w-3.5" />
+                      Gửi lần lượt 1→{selectedImages.length}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Main action row */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
                   disabled={selectedImages.length === 0 || sendingSelected}
                   onClick={() => void handleSendSelectedFiles()}
-                  className="inline-flex flex-1 min-h-12 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-500 to-indigo-500 px-4 text-sm font-bold text-white shadow-lg shadow-blue-950/50 transition hover:brightness-110 active:scale-[0.98] disabled:opacity-45"
+                  className="inline-flex flex-1 min-h-11 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-500 to-indigo-500 px-4 text-sm font-bold text-white shadow-lg shadow-blue-950/50 transition hover:brightness-110 active:scale-[0.98] disabled:opacity-45"
                 >
                   {sendingSelected ? (
                     <>
@@ -1341,7 +1399,7 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                     type="button"
                     disabled={copyingPhoto}
                     onClick={() => void handleCopySingleSelectedPhoto()}
-                    className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 px-3.5 text-xs font-semibold text-white transition hover:bg-white/15 disabled:opacity-50"
+                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 px-3.5 text-xs font-semibold text-white transition hover:bg-white/15 disabled:opacity-50"
                   >
                     {copyingPhoto ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -1356,7 +1414,7 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                   type="button"
                   disabled={selectedImages.length === 0 || zipping}
                   onClick={() => void handleDownloadBundle(selectedImages)}
-                  className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-emerald-500 px-3.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-45"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-2xl bg-emerald-500 px-3.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-45"
                 >
                   {zipping ? (
                     <>
@@ -1376,39 +1434,6 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                   )}
                 </button>
               </div>
-
-              {/* Anti-Zalo-shuffle row when >= 2 images selected */}
-              {selectedImages.length >= 2 && (
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={mergingSelected}
-                    onClick={() => void handleMergeAndSendSelected()}
-                    className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-400/15 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-400/25 disabled:opacity-50"
-                  >
-                    {mergingSelected ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        Đang ghép HD...
-                      </>
-                    ) : (
-                      <>
-                        <Layers className="h-3.5 w-3.5" />
-                        Ghép 1 ảnh đúng thứ tự
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setStepSendIndex(0)}
-                    className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-indigo-400/35 bg-indigo-500/15 px-3 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25"
-                  >
-                    <ListOrdered className="h-3.5 w-3.5" />
-                    Gửi lần lượt 1 → {selectedImages.length}
-                  </button>
-                </div>
-              )}
             </div>
           )}
         </div>
