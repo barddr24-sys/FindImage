@@ -5,6 +5,12 @@ import { FolderModel, type FolderDoc } from "@/models/Folder";
 import { ImageAssetModel, type ImageAssetDoc } from "@/models/ImageAsset";
 import { isPasscodeRequired } from "@/lib/auth";
 import {
+  CACHE_KEYS,
+  cacheGet,
+  cacheSet,
+  invalidateCache,
+} from "@/lib/redis";
+import {
   serializeImage,
   type FolderDetailDTO,
   type FolderSummaryDTO,
@@ -77,6 +83,12 @@ export async function ensureFolderByName(
 }
 
 export async function listFolderSummaries(search?: string): Promise<FolderSummaryDTO[]> {
+  const trimmedSearch = search?.trim();
+  if (!trimmedSearch) {
+    const cached = await cacheGet<FolderSummaryDTO[]>(CACHE_KEYS.foldersAll);
+    if (cached) return cached;
+  }
+
   await connectToDatabase();
 
   // One-time backfill for legacy docs missing folderId (eliminates 2 full scans per page load)
@@ -170,7 +182,7 @@ export async function listFolderSummaries(search?: string): Promise<FolderSummar
 
   const groupMap = new Map(imageGroups.map((g) => [g._id.toString(), g]));
 
-  return folders.map((folder) => {
+  const summaries = folders.map((folder) => {
     const group = groupMap.get(folder._id.toString());
     return {
       id: folder._id.toString(),
@@ -199,16 +211,28 @@ export async function listFolderSummaries(search?: string): Promise<FolderSummar
           : String(folder.updatedAt),
     };
   });
+
+  if (!trimmedSearch) {
+    void cacheSet(CACHE_KEYS.foldersAll, summaries);
+  }
+
+  return summaries;
 }
 
 export async function getFolderBySlugOrId(
   slugOrId: string,
   options?: { incrementView?: boolean }
 ): Promise<FolderDetailDTO | null> {
-  await connectToDatabase();
-
   const decoded = decodeURIComponent(slugOrId).trim();
   const isObjectId = mongoose.Types.ObjectId.isValid(decoded);
+
+  if (!options?.incrementView && !isObjectId) {
+    const cached = await cacheGet<FolderDetailDTO>(CACHE_KEYS.folder(decoded));
+    if (cached) return cached;
+  }
+
+  await connectToDatabase();
+
   const query = isObjectId
     ? { $or: [{ slug: decoded.toLowerCase() }, { _id: decoded }] }
     : { slug: decoded.toLowerCase() };
@@ -232,7 +256,7 @@ export async function getFolderBySlugOrId(
   const totalBytes = images.reduce((acc, img) => acc + img.bytes, 0);
   const totalDownloads = images.reduce((acc, img) => acc + img.downloadCount, 0);
 
-  return {
+  const detail: FolderDetailDTO = {
     folder: {
       id: folder._id.toString(),
       name: folder.name,
@@ -262,6 +286,9 @@ export async function getFolderBySlugOrId(
     images,
     passcodeRequired: isPasscodeRequired(),
   };
+
+  void cacheSet(CACHE_KEYS.folder(folder.slug), detail);
+  return detail;
 }
 
 // Per-request React.cache() deduplication so generateMetadata + Page share 1 DB read instead of 2
@@ -292,6 +319,8 @@ export async function updateFolderMetadata(
   const existing = await FolderModel.findOne(query);
   if (!existing) return null;
 
+  const previousSlug = existing.slug;
+
   if (updates.name !== undefined && updates.name.trim()) {
     const newName = updates.name.trim();
     if (newName !== existing.name) {
@@ -309,6 +338,7 @@ export async function updateFolderMetadata(
   }
 
   await existing.save();
+  await invalidateCache({ folderSlugs: [previousSlug, existing.slug] });
   return existing.toObject() as FolderDoc;
 }
 
@@ -343,6 +373,7 @@ export async function reorderFolderImages(
 
   await ImageAssetModel.bulkWrite(ops);
   await FolderModel.updateOne({ _id: folder._id }, { $set: { updatedAt: new Date() } });
+  await invalidateCache({ folderSlugs: [folder.slug] });
   return true;
 }
 

@@ -37,6 +37,8 @@ Kiểm tra nhanh trạng thái kết nối MongoDB & Cloudinary tại:
    * `CLOUDINARY_FOLDER` (ví dụ `findimage`)
    * `MONGODB_URI`
    * `MONGODB_DB` (ví dụ `findimage`)
+   * `UPSTASH_REDIS_REST_URL` *(tùy chọn — bật Redis cache siêu tốc trên Vercel Serverless)*
+   * `UPSTASH_REDIS_REST_TOKEN` *(tùy chọn — token đi kèm Upstash Redis)*
    * `ADMIN_PASSCODE` *(khuyên dùng khi public: đặt mật khẩu bảo vệ thao tác tải lên / chỉnh sửa / xóa ảnh)*
 4. Trong **MongoDB Atlas → Network Access**, thêm IP `0.0.0.0/0` để Vercel Serverless Functions kết nối được vào cluster.
 5. Bấm **Deploy**.

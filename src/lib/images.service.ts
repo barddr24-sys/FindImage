@@ -4,6 +4,7 @@ import { connectToDatabase } from "@/lib/mongodb";
 import { ImageAssetModel, type ImageAssetDoc } from "@/models/ImageAsset";
 import { isPasscodeRequired } from "@/lib/auth";
 import { listFolderSummaries } from "@/lib/folders.service";
+import { CACHE_KEYS, cacheGet, cacheSet } from "@/lib/redis";
 import {
   serializeImage,
   type GalleryResponseDTO,
@@ -40,15 +41,32 @@ export function normalizeTags(raw: string[] | string | undefined): string[] {
 export async function queryGallery(
   params: QueryImagesParams = {}
 ): Promise<GalleryResponseDTO> {
-  await connectToDatabase();
-
   const page = Math.max(1, Number(params.page) || 1);
   const limit = Math.min(48, Math.max(1, Number(params.limit) || 24));
+  const trimmedQ = params.q?.trim();
+  const trimmedAlbum = params.album?.trim();
+  const trimmedTag = params.tag?.trim().toLowerCase();
+  const sortKey = params.sort || "newest";
+
+  const isDefaultHomeQuery =
+    !trimmedQ &&
+    (!trimmedAlbum || trimmedAlbum === "all") &&
+    !trimmedTag &&
+    sortKey === "order" &&
+    page === 1 &&
+    limit === 24;
+
+  if (isDefaultHomeQuery) {
+    const cached = await cacheGet<GalleryResponseDTO>(CACHE_KEYS.homeDefault);
+    if (cached) return cached;
+  }
+
+  await connectToDatabase();
+
   const skip = (page - 1) * limit;
 
   const filter: FilterQuery<ImageAssetDoc> = {};
 
-  const trimmedQ = params.q?.trim();
   if (trimmedQ) {
     const regex = new RegExp(escapeRegex(trimmedQ), "i");
     filter.$or = [
@@ -60,12 +78,10 @@ export async function queryGallery(
     ];
   }
 
-  const trimmedAlbum = params.album?.trim();
   if (trimmedAlbum && trimmedAlbum !== "all") {
     filter.album = trimmedAlbum;
   }
 
-  const trimmedTag = params.tag?.trim().toLowerCase();
   if (trimmedTag) {
     filter.tags = trimmedTag;
   }
@@ -76,7 +92,7 @@ export async function queryGallery(
     downloads: { downloadCount: -1, createdAt: -1 },
     views: { viewCount: -1, createdAt: -1 },
   };
-  const sortOption = sortMap[params.sort || "newest"] || sortMap.newest;
+  const sortOption = sortMap[sortKey] || sortMap.newest;
 
   const [docs, total, albumAgg, tagAgg, statsAgg, folders] = await Promise.all([
     ImageAssetModel.find(filter)
@@ -118,7 +134,7 @@ export async function queryGallery(
 
   const statsRow = statsAgg[0];
 
-  return {
+  const response: GalleryResponseDTO = {
     items: docs.map(serializeImage),
     folders,
     pagination: {
@@ -142,6 +158,12 @@ export async function queryGallery(
     },
     passcodeRequired: isPasscodeRequired(),
   };
+
+  if (isDefaultHomeQuery) {
+    void cacheSet(CACHE_KEYS.homeDefault, response);
+  }
+
+  return response;
 }
 
 export async function getImageById(
@@ -150,6 +172,11 @@ export async function getImageById(
 ): Promise<ImageDTO | null> {
   if (!mongoose.Types.ObjectId.isValid(id)) {
     return null;
+  }
+
+  if (!options?.incrementView) {
+    const cached = await cacheGet<ImageDTO>(CACHE_KEYS.image(id));
+    if (cached) return cached;
   }
 
   await connectToDatabase();
@@ -163,7 +190,9 @@ export async function getImageById(
     : await ImageAssetModel.findById(id).lean<ImageAssetDoc | null>();
 
   if (!doc) return null;
-  return serializeImage(doc);
+  const serialized = serializeImage(doc);
+  void cacheSet(CACHE_KEYS.image(id), serialized);
+  return serialized;
 }
 
 // Per-request deduplication between generateMetadata & Page component

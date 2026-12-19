@@ -10,6 +10,7 @@ import {
   ensureFolderByName,
   getNextSortOrderForFolder,
 } from "@/lib/folders.service";
+import { invalidateCache } from "@/lib/redis";
 import { serializeImage } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -140,6 +141,8 @@ export async function POST(request: NextRequest) {
       { _id: folder._id },
       { $set: { updatedAt: new Date() } }
     );
+
+    await invalidateCache({ folderSlugs: [folder.slug] });
 
     return NextResponse.json(
       {

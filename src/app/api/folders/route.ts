@@ -5,6 +5,7 @@ import {
   ensureFolderByName,
   listFolderSummaries,
 } from "@/lib/folders.service";
+import { invalidateCache } from "@/lib/redis";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +66,7 @@ export async function POST(request: NextRequest) {
       parsed.data.name,
       parsed.data.description
     );
+    await invalidateCache({ folderSlugs: [folder.slug] });
     return NextResponse.json(
       {
         folder: {

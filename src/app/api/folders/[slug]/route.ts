@@ -10,6 +10,7 @@ import {
   getFolderBySlugOrId,
   updateFolderMetadata,
 } from "@/lib/folders.service";
+import { invalidateCache } from "@/lib/redis";
 
 export const dynamic = "force-dynamic";
 
@@ -143,6 +144,11 @@ export async function DELETE(
 
     await ImageAssetModel.deleteMany({ folderId: folder._id });
     await FolderModel.findByIdAndDelete(folder._id);
+
+    await invalidateCache({
+      folderSlugs: [folder.slug],
+      imageIds: childImages.map((img) => img._id.toString()),
+    });
 
     return NextResponse.json({
       deleted: true,

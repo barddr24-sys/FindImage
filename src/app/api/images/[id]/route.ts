@@ -5,11 +5,13 @@ import { connectToDatabase } from "@/lib/mongodb";
 import { deleteCloudinaryAsset } from "@/lib/cloudinary";
 import { verifyWriteAccess } from "@/lib/auth";
 import { ImageAssetModel, type ImageAssetDoc } from "@/models/ImageAsset";
+import { FolderModel, type FolderDoc } from "@/models/Folder";
 import { getImageById, normalizeTags } from "@/lib/images.service";
 import {
   ensureFolderByName,
   getNextSortOrderForFolder,
 } from "@/lib/folders.service";
+import { invalidateCache } from "@/lib/redis";
 import { serializeImage } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -92,7 +94,17 @@ export async function PATCH(
 
   try {
     await connectToDatabase();
+    const beforeDoc = await ImageAssetModel.findById(id)
+      .select("folderId")
+      .lean<{ folderId?: mongoose.Types.ObjectId } | null>();
+    const prevFolder = beforeDoc?.folderId
+      ? await FolderModel.findById(beforeDoc.folderId)
+          .select("slug")
+          .lean<Pick<FolderDoc, "slug"> | null>()
+      : null;
+
     const updateFields: Record<string, unknown> = {};
+    let nextFolderSlug: string | undefined;
     if (parsed.data.title !== undefined) updateFields.title = parsed.data.title;
     if (parsed.data.description !== undefined)
       updateFields.description = parsed.data.description;
@@ -101,6 +113,7 @@ export async function PATCH(
       updateFields.album = targetFolder.name;
       updateFields.folderId = targetFolder._id;
       updateFields.sortOrder = await getNextSortOrderForFolder(targetFolder._id);
+      nextFolderSlug = targetFolder.slug;
     }
     if (parsed.data.tags !== undefined)
       updateFields.tags = normalizeTags(parsed.data.tags);
@@ -115,6 +128,11 @@ export async function PATCH(
         { status: 404 }
       );
     }
+
+    await invalidateCache({
+      folderSlugs: [prevFolder?.slug, nextFolderSlug],
+      imageIds: [id],
+    });
 
     return NextResponse.json({ item: serializeImage(updated) });
   } catch (err: unknown) {
@@ -156,11 +174,22 @@ export async function DELETE(
       );
     }
 
+    const parentFolder = existing.folderId
+      ? await FolderModel.findById(existing.folderId)
+          .select("slug")
+          .lean<Pick<FolderDoc, "slug"> | null>()
+      : null;
+
     // Delete from Cloudinary first so we don't leave orphaned files
     await deleteCloudinaryAsset(existing.publicId);
 
     // Then remove metadata from MongoDB
     await ImageAssetModel.findByIdAndDelete(id);
+
+    await invalidateCache({
+      folderSlugs: [parentFolder?.slug],
+      imageIds: [id],
+    });
 
     return NextResponse.json({ deleted: true, id });
   } catch (err: unknown) {

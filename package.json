@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@upstash/redis": "^1.41.1",
     "cloudinary": "^2.7.0",
     "jszip": "^3.10.2",
     "lucide-react": "^0.511.0",
