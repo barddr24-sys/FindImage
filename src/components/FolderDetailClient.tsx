@@ -10,9 +10,11 @@ import {
   ArrowRight,
   Check,
   CheckSquare,
+  ClipboardPaste,
   CloudUpload,
   Copy,
   Download,
+  FileText,
   Folder,
   GripHorizontal,
   Layers,
@@ -38,9 +40,13 @@ import {
 import { copyTextSafely } from "@/lib/clipboard";
 import {
   copyActualImageToClipboard,
+  copyMergedImagesToClipboard,
   downloadSelectedImageFiles,
+  extractImagesFromClipboardEvent,
+  readImagesFromSystemClipboard,
   shareImageFilesDirectly,
   shareOrDownloadMergedImage,
+  shareOrDownloadPdf,
 } from "@/lib/shareFiles";
 import type { FolderDetailDTO, ImageDTO } from "@/lib/types";
 import { UploadDialog } from "./UploadDialog";
@@ -67,6 +73,8 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [sendingSelected, setSendingSelected] = useState(false);
   const [mergingSelected, setMergingSelected] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [pdfProgressText, setPdfProgressText] = useState("");
   const [sendProgressText, setSendProgressText] = useState("");
   const [copyingPhoto, setCopyingPhoto] = useState(false);
   const [stepSendIndex, setStepSendIndex] = useState<number | null>(null);
@@ -74,6 +82,8 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
   const [zaloReverseFix, setZaloReverseFix] = useState(true);
 
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [pastedUploadFiles, setPastedUploadFiles] = useState<File[]>([]);
+  const [copiedCardId, setCopiedCardId] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
   const [editingFolder, setEditingFolder] = useState(false);
@@ -109,6 +119,21 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeIndex, images.length]);
+
+  // Global Ctrl+V / Cmd+V anywhere inside the folder to paste & upload images straight into this folder
+  useEffect(() => {
+    if (uploadOpen) return;
+    const onPaste = (event: ClipboardEvent) => {
+      const files = extractImagesFromClipboardEvent(event);
+      if (files.length > 0) {
+        event.preventDefault();
+        setPastedUploadFiles(files);
+        setUploadOpen(true);
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [uploadOpen]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -217,6 +242,43 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
     }
   }
 
+  async function handleExportAndSharePdf(targetImages?: ImageDTO[]) {
+    const list = targetImages ?? selectedImages;
+    if (list.length === 0 || exportingPdf) return;
+    setExportingPdf(true);
+    setPdfProgressText(`Đang tạo PDF 0/${list.length}...`);
+    setErrorMsg(null);
+
+    try {
+      const pdfTitle =
+        targetImages && targetImages.length === images.length
+          ? folder.name
+          : `${folder.name}-${list.length}-trang`;
+
+      const result = await shareOrDownloadPdf(list, pdfTitle, {
+        onProgress: (cur, total) => {
+          setPdfProgressText(`Đang tạo PDF ${cur}/${total}...`);
+        },
+      });
+
+      if (result.status === "shared") {
+        showToast(
+          result.downloaded
+            ? `Đã xuất file PDF ${list.length} trang đúng thứ tự (${result.filename}) — kéo thả hoặc gửi ngay sang Zalo!`
+            : `Đã gửi file PDF ${list.length} trang đúng thứ tự (${result.filename}) sang Zalo!`
+        );
+        if (!targetImages) {
+          exitSelectMode();
+        }
+      } else if (result.status === "error") {
+        setErrorMsg(result.message);
+      }
+    } finally {
+      setExportingPdf(false);
+      setPdfProgressText("");
+    }
+  }
+
   async function handleMergeAndSendSelected() {
     if (selectedImages.length < 2 || mergingSelected) return;
     setMergingSelected(true);
@@ -282,13 +344,40 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
     }
   }
 
-  async function handleCopySingleSelectedPhoto() {
-    const img = selectedImages[0];
-    if (!img || copyingPhoto) return;
+  async function handleQuickCopyCardImage(image: ImageDTO) {
+    setErrorMsg(null);
+    const res = await copyActualImageToClipboard(image);
+    if (res.ok) {
+      setCopiedCardId(image.id);
+      showToast(res.message);
+      window.setTimeout(() => {
+        setCopiedCardId((curr) => (curr === image.id ? null : curr));
+      }, 2000);
+    } else {
+      setErrorMsg(res.message);
+    }
+  }
+
+  async function handlePasteFromToolbar() {
+    setErrorMsg(null);
+    const res = await readImagesFromSystemClipboard();
+    if (res.files.length > 0) {
+      setPastedUploadFiles(res.files);
+      setUploadOpen(true);
+    } else if (res.error) {
+      setErrorMsg(res.error);
+    }
+  }
+
+  async function handleCopySelectedPhotoOrMerged() {
+    if (selectedImages.length === 0 || copyingPhoto) return;
     setCopyingPhoto(true);
     setErrorMsg(null);
     try {
-      const res = await copyActualImageToClipboard(img);
+      const res =
+        selectedImages.length === 1
+          ? await copyActualImageToClipboard(selectedImages[0])
+          : await copyMergedImagesToClipboard(selectedImages);
       if (res.ok) {
         showToast(res.message);
       } else {
@@ -740,6 +829,27 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                 {images.length > 0 && (
                   <button
                     type="button"
+                    disabled={exportingPdf}
+                    onClick={() => void handleExportAndSharePdf(images)}
+                    className="inline-flex shrink-0 min-h-9 items-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/20 px-3.5 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-50"
+                  >
+                    {exportingPdf ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        {pdfProgressText || "Đang tạo PDF..."}
+                      </>
+                    ) : (
+                      <>
+                        <FileText className="h-3.5 w-3.5" />
+                        Xuất & gửi PDF ({images.length} trang)
+                      </>
+                    )}
+                  </button>
+                )}
+
+                {images.length > 0 && (
+                  <button
+                    type="button"
                     disabled={sendingSelected}
                     onClick={() => void handleSendSelectedFiles(images)}
                     className="inline-flex shrink-0 min-h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-blue-500 px-3.5 py-1.5 text-xs font-semibold text-white shadow transition hover:brightness-110 disabled:opacity-50"
@@ -757,6 +867,16 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                     )}
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => void handlePasteFromToolbar()}
+                  title="Dán ảnh từ bộ nhớ tạm (hoặc bấm Ctrl+V)"
+                  className="inline-flex shrink-0 min-h-9 items-center gap-1.5 rounded-xl border border-indigo-400/35 bg-indigo-500/15 px-3 py-1.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25"
+                >
+                  <ClipboardPaste className="h-3.5 w-3.5" />
+                  Dán ảnh
+                </button>
 
                 <button
                   type="button"
@@ -1072,7 +1192,7 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                     {index + 1}
                   </span>
 
-                  {/* Zalo-style selection checkbox circle when in Select Mode */}
+                  {/* Quick Copy Image + Download Original actions */}
                   {selectMode ? (
                     <span
                       aria-hidden="true"
@@ -1086,15 +1206,34 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                     </span>
                   ) : (
                     !reorderMode && (
-                      <a
-                        href={`/api/images/${image.id}/download`}
-                        onClick={(e) => e.stopPropagation()}
-                        title="Tải ảnh gốc về máy"
-                        aria-label={`Tải ảnh gốc ${image.title}`}
-                        className="absolute right-3.5 top-3.5 sm:right-5 sm:top-5 z-10 inline-flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/95 text-slate-950 shadow-md opacity-100 sm:opacity-0 transition group-hover:opacity-100 hover:bg-emerald-400"
-                      >
-                        <Download className="h-4 w-4" />
-                      </a>
+                      <div className="absolute right-3.5 top-3.5 sm:right-5 sm:top-5 z-10 flex items-center gap-1.5 opacity-100 sm:opacity-0 transition group-hover:opacity-100">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleQuickCopyCardImage(image);
+                          }}
+                          title="Sao chép ảnh (dán Ctrl+V vào Zalo)"
+                          aria-label={`Sao chép ảnh ${image.title}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/75 text-white shadow-md backdrop-blur-md transition hover:bg-indigo-500"
+                        >
+                          {copiedCardId === image.id ? (
+                            <Check className="h-4 w-4 text-emerald-400" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+
+                        <a
+                          href={`/api/images/${image.id}/download`}
+                          onClick={(e) => e.stopPropagation()}
+                          title="Tải ảnh gốc về máy"
+                          aria-label={`Tải ảnh gốc ${image.title}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/95 text-slate-950 shadow-md transition hover:bg-emerald-400"
+                        >
+                          <Download className="h-4 w-4" />
+                        </a>
+                      </div>
                     )
                   )}
 
@@ -1225,14 +1364,28 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                         {isSelected ? selectedOrder + 1 : ""}
                       </span>
                     ) : (
-                      <a
-                        href={`/api/images/${image.id}/download`}
-                        className="inline-flex shrink-0 min-h-9 items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">Tải ảnh gốc</span>
-                        <span>({formatBytes(image.bytes)})</span>
-                      </a>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleQuickCopyCardImage(image)}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-white/15 bg-white/8 px-2.5 py-1.5 text-xs font-medium text-slate-100 hover:bg-indigo-500/30"
+                        >
+                          {copiedCardId === image.id ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-400" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          <span>Copy ảnh</span>
+                        </button>
+                        <a
+                          href={`/api/images/${image.id}/download`}
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">Tải gốc</span>
+                          <span>({formatBytes(image.bytes)})</span>
+                        </a>
+                      </div>
                     )}
                   </div>
 
@@ -1337,7 +1490,26 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                     Chống Zalo đảo ngược ({zaloReverseFix ? "Bật" : "Tắt"})
                   </button>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={exportingPdf}
+                      onClick={() => void handleExportAndSharePdf()}
+                      className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/20 px-2.5 py-1 font-semibold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-50"
+                    >
+                      {exportingPdf ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          {pdfProgressText || "Đang tạo PDF..."}
+                        </>
+                      ) : (
+                        <>
+                          <FileText className="h-3.5 w-3.5" />
+                          Xuất & gửi PDF
+                        </>
+                      )}
+                    </button>
+
                     <button
                       type="button"
                       disabled={mergingSelected}
@@ -1394,11 +1566,11 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                   )}
                 </button>
 
-                {selectedImages.length === 1 && (
+                {selectedImages.length >= 1 && (
                   <button
                     type="button"
                     disabled={copyingPhoto}
-                    onClick={() => void handleCopySingleSelectedPhoto()}
+                    onClick={() => void handleCopySelectedPhotoOrMerged()}
                     className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 px-3.5 text-xs font-semibold text-white transition hover:bg-white/15 disabled:opacity-50"
                   >
                     {copyingPhoto ? (
@@ -1406,7 +1578,11 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                     ) : (
                       <Copy className="h-4 w-4" />
                     )}
-                    <span>Copy ảnh</span>
+                    <span>
+                      {selectedImages.length === 1
+                        ? "Copy ảnh"
+                        : "Copy ảnh ghép"}
+                    </span>
                   </button>
                 )}
 
@@ -1498,6 +1674,8 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
         existingAlbums={[folder.name]}
         defaultAlbum={folder.name}
         startingSortOrder={images.length}
+        initialFiles={pastedUploadFiles}
+        onInitialFilesConsumed={() => setPastedUploadFiles([])}
         passcodeRequired={passcodeRequired}
         savedPasscode={savedPasscode}
         onSavePasscode={setSavedPasscode}

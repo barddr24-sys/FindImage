@@ -6,10 +6,12 @@ import {
   AlertTriangle,
   Check,
   CheckSquare,
+  ClipboardPaste,
   CloudUpload,
   Copy,
   Download,
   Eye,
+  FileText,
   Folder,
   FolderPlus,
   HardDrive,
@@ -35,9 +37,13 @@ import {
 import { copyTextSafely } from "@/lib/clipboard";
 import {
   copyActualImageToClipboard,
+  copyMergedImagesToClipboard,
   downloadSelectedImageFiles,
+  extractImagesFromClipboardEvent,
+  readImagesFromSystemClipboard,
   shareImageFilesDirectly,
   shareOrDownloadMergedImage,
+  shareOrDownloadPdf,
 } from "@/lib/shareFiles";
 import type {
   FolderSummaryDTO,
@@ -72,6 +78,8 @@ export function GalleryClient({
   const [page, setPage] = useState(1);
 
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [pastedUploadFiles, setPastedUploadFiles] = useState<File[]>([]);
+  const [copiedCardId, setCopiedCardId] = useState<string | null>(null);
   const [activeImage, setActiveImage] = useState<ImageDTO | null>(null);
   const [savedPasscode, setSavedPasscode] = useState("");
   const [quickToast, setQuickToast] = useState<string | null>(null);
@@ -81,6 +89,8 @@ export function GalleryClient({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [sendingSelected, setSendingSelected] = useState(false);
   const [mergingSelected, setMergingSelected] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [pdfProgressText, setPdfProgressText] = useState("");
   const [stepSendIndex, setStepSendIndex] = useState<number | null>(null);
   const [zaloReverseFix, setZaloReverseFix] = useState(true);
   const [sendProgressText, setSendProgressText] = useState("");
@@ -95,6 +105,21 @@ export function GalleryClient({
     }, 300);
     return () => window.clearTimeout(timer);
   }, [searchInput]);
+
+  // Global Ctrl+V / Cmd+V anywhere on Home page to paste & upload images directly
+  useEffect(() => {
+    if (uploadOpen) return;
+    const onPaste = (event: ClipboardEvent) => {
+      const files = extractImagesFromClipboardEvent(event);
+      if (files.length > 0) {
+        event.preventDefault();
+        setPastedUploadFiles(files);
+        setUploadOpen(true);
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [uploadOpen]);
 
   const showToast = (msg: string) => {
     setQuickToast(msg);
@@ -262,6 +287,38 @@ export function GalleryClient({
     }
   }
 
+  async function handleExportPdfFromGallery() {
+    if (selectedImages.length === 0 || exportingPdf) return;
+    setExportingPdf(true);
+    setPdfProgressText(`Đang tạo PDF 0/${selectedImages.length}...`);
+    setShareNotice(null);
+    try {
+      const res = await shareOrDownloadPdf(
+        selectedImages,
+        `FindImage-${selectedImages.length}-trang`,
+        {
+          onProgress: (cur, total) => {
+            setPdfProgressText(`Đang tạo PDF ${cur}/${total}...`);
+          },
+        }
+      );
+      if (res.status === "shared") {
+        showToast(
+          res.downloaded
+            ? `Đã xuất file PDF ${selectedImages.length} trang đúng thứ tự (${res.filename})!`
+            : `Đã gửi file PDF ${selectedImages.length} trang đúng thứ tự sang Zalo!`
+        );
+        setSelectMode(false);
+        setSelectedIds([]);
+      } else if (res.status === "error") {
+        setShareNotice(res.message);
+      }
+    } finally {
+      setExportingPdf(false);
+      setPdfProgressText("");
+    }
+  }
+
   async function handleMergeFromGallery() {
     if (selectedImages.length < 2 || mergingSelected) return;
     setMergingSelected(true);
@@ -327,11 +384,38 @@ export function GalleryClient({
     }
   }
 
-  async function handleCopySingleFromGallery() {
-    const img = selectedImages[0];
-    if (!img) return;
+  async function handleQuickCopyCardFromGallery(image: ImageDTO) {
     setShareNotice(null);
-    const res = await copyActualImageToClipboard(img);
+    const res = await copyActualImageToClipboard(image);
+    if (res.ok) {
+      setCopiedCardId(image.id);
+      showToast(res.message);
+      window.setTimeout(() => {
+        setCopiedCardId((curr) => (curr === image.id ? null : curr));
+      }, 2000);
+    } else {
+      setShareNotice(res.message);
+    }
+  }
+
+  async function handlePasteQuickButton() {
+    setShareNotice(null);
+    const res = await readImagesFromSystemClipboard();
+    if (res.files.length > 0) {
+      setPastedUploadFiles(res.files);
+      setUploadOpen(true);
+    } else if (res.error) {
+      setShareNotice(res.error);
+    }
+  }
+
+  async function handleCopySelectedFromGallery() {
+    if (selectedImages.length === 0) return;
+    setShareNotice(null);
+    const res =
+      selectedImages.length === 1
+        ? await copyActualImageToClipboard(selectedImages[0])
+        : await copyMergedImagesToClipboard(selectedImages);
     if (res.ok) showToast(res.message);
     else setShareNotice(res.message);
   }
@@ -418,6 +502,17 @@ export function GalleryClient({
               <RefreshCw
                 className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
               />
+            </button>
+
+            {/* Desktop Paste image button */}
+            <button
+              type="button"
+              onClick={() => void handlePasteQuickButton()}
+              title="Dán ảnh từ bộ nhớ tạm (hoặc bấm Ctrl+V)"
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-2xl border border-indigo-400/35 bg-indigo-500/15 px-3.5 py-2.5 text-sm font-semibold text-indigo-200 transition hover:bg-indigo-500/25"
+            >
+              <ClipboardPaste className="h-4 w-4" />
+              <span>Dán ảnh</span>
             </button>
 
             {/* Primary desktop upload CTA (mobile has sticky bottom bar FAB) */}
@@ -778,11 +873,27 @@ export function GalleryClient({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
+                              void handleQuickCopyCardFromGallery(image);
+                            }}
+                            title="Sao chép ảnh (dán Ctrl+V vào Zalo)"
+                            aria-label={`Sao chép ảnh ${image.title}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/75 text-white backdrop-blur-md hover:bg-indigo-500"
+                          >
+                            {copiedCardId === image.id ? (
+                              <Check className="h-3.5 w-3.5 text-emerald-400" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
                               void handleQuickShareImage(image);
                             }}
                             title="Chia sẻ link ảnh"
                             aria-label={`Chia sẻ ${image.title}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/75 text-white backdrop-blur-md hover:bg-indigo-500"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/75 text-white backdrop-blur-md hover:bg-blue-500"
                           >
                             <Share2 className="h-3.5 w-3.5" />
                           </button>
@@ -931,7 +1042,26 @@ export function GalleryClient({
                     Chống Zalo đảo ngược ({zaloReverseFix ? "Bật" : "Tắt"})
                   </button>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={exportingPdf}
+                      onClick={() => void handleExportPdfFromGallery()}
+                      className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/20 px-2.5 py-1 font-semibold text-rose-200 disabled:opacity-50"
+                    >
+                      {exportingPdf ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          {pdfProgressText || "Đang tạo PDF..."}
+                        </>
+                      ) : (
+                        <>
+                          <FileText className="h-3.5 w-3.5" />
+                          Xuất & gửi PDF
+                        </>
+                      )}
+                    </button>
+
                     <button
                       type="button"
                       disabled={mergingSelected}
@@ -987,14 +1117,14 @@ export function GalleryClient({
                   )}
                 </button>
 
-                {selectedImages.length === 1 && (
+                {selectedImages.length >= 1 && (
                   <button
                     type="button"
-                    onClick={() => void handleCopySingleFromGallery()}
+                    onClick={() => void handleCopySelectedFromGallery()}
                     className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 px-3.5 text-xs font-semibold text-white"
                   >
                     <Copy className="h-4 w-4" />
-                    Copy ảnh
+                    {selectedImages.length === 1 ? "Copy ảnh" : "Copy ảnh ghép"}
                   </button>
                 )}
 
@@ -1086,6 +1216,8 @@ export function GalleryClient({
         open={uploadOpen}
         onClose={() => setUploadOpen(false)}
         existingAlbums={folders.map((f) => f.name)}
+        initialFiles={pastedUploadFiles}
+        onInitialFilesConsumed={() => setPastedUploadFiles([])}
         passcodeRequired={data?.passcodeRequired ?? false}
         savedPasscode={savedPasscode}
         onSavePasscode={setSavedPasscode}

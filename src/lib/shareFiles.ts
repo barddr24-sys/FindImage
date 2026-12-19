@@ -313,9 +313,272 @@ export async function shareOrDownloadMergedImage(
   }
 }
 
+async function blobToJpegBytes(blob: Blob): Promise<Uint8Array> {
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Không khởi tạo được Canvas chuyển đổi ảnh.");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0);
+
+    const jpegBlob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (b) => {
+          if (b) resolve(b);
+          else reject(new Error("Chuyển đổi ảnh sang JPEG thất bại."));
+        },
+        "image/jpeg",
+        0.94
+      );
+    });
+    return new Uint8Array(await jpegBlob.arrayBuffer());
+  } finally {
+    bitmap.close();
+  }
+}
+
 /**
- * Copies the actual image pixels to the system clipboard (as PNG),
- * so users can paste (Ctrl+V / Paste) directly into Zalo PC, Messenger, Word, etc.
+ * Generates a crisp multi-page PDF where Page 1 -> Page 2 -> Page N strictly follow
+ * the exact order of `images`. Native JPEG/PNG bytes are embedded directly without re-compression;
+ * WebP/AVIF/GIF are converted to high-quality JPEG. Each page fits the image's exact orientation.
+ */
+export async function buildMultiPagePdfFile(
+  images: ImageDTO[],
+  outputName = "FindImage-document",
+  onProgress?: (current: number, total: number) => void
+): Promise<File> {
+  if (images.length === 0) {
+    throw new Error("Cần chọn ít nhất 1 ảnh để tạo file PDF.");
+  }
+
+  const { PDFDocument } = await import("pdf-lib");
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(outputName);
+  pdfDoc.setCreator("FindImage");
+  pdfDoc.setProducer("FindImage (pdf-lib)");
+
+  for (let i = 0; i < images.length; i += 1) {
+    const image = images[i];
+    const response = await fetch(image.secureUrl, { mode: "cors" });
+    if (!response.ok) {
+      throw new Error(`Không thể tải ảnh "${image.title}" để đưa vào PDF.`);
+    }
+
+    const blob = await response.blob();
+    const mime = mimeFromFormat(image.format, blob.type);
+
+    let embeddedImage;
+    try {
+      if (mime === "image/jpeg") {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        embeddedImage = await pdfDoc.embedJpg(bytes);
+      } else if (mime === "image/png") {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        embeddedImage = await pdfDoc.embedPng(bytes);
+      } else {
+        const jpegBytes = await blobToJpegBytes(blob);
+        embeddedImage = await pdfDoc.embedJpg(jpegBytes);
+      }
+    } catch {
+      // Fallback if a JPEG/PNG has an unusual color profile (e.g. CMYK/progressive edge case)
+      const jpegBytes = await blobToJpegBytes(blob);
+      embeddedImage = await pdfDoc.embedJpg(jpegBytes);
+    }
+
+    // Scale page cleanly to A4-scale long edge (~842 pt) matching exact image aspect ratio
+    const maxEdgePt = 842;
+    const scale = maxEdgePt / Math.max(embeddedImage.width, embeddedImage.height);
+    const pageWidth = Math.max(100, Math.round(embeddedImage.width * scale));
+    const pageHeight = Math.max(100, Math.round(embeddedImage.height * scale));
+
+    const page = pdfDoc.addPage([pageWidth, pageHeight]);
+    page.drawImage(embeddedImage, {
+      x: 0,
+      y: 0,
+      width: pageWidth,
+      height: pageHeight,
+    });
+
+    onProgress?.(i + 1, images.length);
+  }
+
+  const pdfBytes = await pdfDoc.save();
+  const safeName = `${sanitizeAsciiBase(outputName)}.pdf`;
+  const pdfBuffer = pdfBytes.buffer.slice(
+    pdfBytes.byteOffset,
+    pdfBytes.byteOffset + pdfBytes.byteLength
+  ) as ArrayBuffer;
+
+  return new File([pdfBuffer], safeName, {
+    type: "application/pdf",
+    lastModified: Date.now(),
+  });
+}
+
+/**
+ * Exports selected/folder images into 1 ordered multi-page PDF and either:
+ * - Shares directly via OS Share Sheet (Zalo, Messenger, AirDrop, Mail) on supported HTTPS devices
+ * - Or downloads the `.pdf` file cleanly to the device.
+ */
+export async function shareOrDownloadPdf(
+  images: ImageDTO[],
+  outputName: string,
+  options?: {
+    forceDownload?: boolean;
+    onProgress?: (current: number, total: number) => void;
+  }
+): Promise<FileShareResult & { downloaded?: boolean; filename?: string }> {
+  try {
+    const pdfFile = await buildMultiPagePdfFile(
+      images,
+      outputName,
+      options?.onProgress
+    );
+
+    if (
+      !options?.forceDownload &&
+      typeof window !== "undefined" &&
+      window.isSecureContext &&
+      typeof navigator !== "undefined" &&
+      typeof navigator.share === "function" &&
+      typeof navigator.canShare === "function" &&
+      navigator.canShare({ files: [pdfFile] })
+    ) {
+      await navigator.share({ files: [pdfFile] });
+      void Promise.allSettled(
+        images.map((img) =>
+          fetch(`/api/images/${img.id}/share`, { method: "POST" })
+        )
+      );
+      return { status: "shared", count: images.length, filename: pdfFile.name };
+    }
+
+    // Download the crisp multi-page PDF directly to disk
+    const url = URL.createObjectURL(pdfFile);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = pdfFile.name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+
+    return {
+      status: "shared",
+      count: images.length,
+      downloaded: true,
+      filename: pdfFile.name,
+    };
+  } catch (err: unknown) {
+    if (err instanceof Error && err.name === "AbortError") {
+      return { status: "cancelled" };
+    }
+    if (err instanceof Error && err.name === "NotAllowedError") {
+      return {
+        status: "error",
+        message:
+          "Trình duyệt vừa đóng hộp thoại chia sẻ do tạo PDF hơi lâu — bấm lại nút Gửi PDF một lần nữa nhé.",
+      };
+    }
+    return {
+      status: "error",
+      message:
+        err instanceof Error ? err.message : "Không thể tạo file PDF nhiều trang.",
+    };
+  }
+}
+
+async function fetchImageAsPngBlob(secureUrl: string): Promise<Blob> {
+  const response = await fetch(secureUrl, { mode: "cors" });
+  if (!response.ok) throw new Error("Không tải được dữ liệu ảnh.");
+  const blob = await response.blob();
+
+  if (blob.type === "image/png") {
+    return blob;
+  }
+
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Không khởi tạo được bộ chuyển đổi ảnh.");
+    ctx.drawImage(bitmap, 0, 0);
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((b) => {
+        if (b) resolve(b);
+        else reject(new Error("Chuyển đổi PNG thất bại."));
+      }, "image/png");
+    });
+  } finally {
+    bitmap.close();
+  }
+}
+
+async function mergeImagesVerticallyToPngBlob(images: ImageDTO[]): Promise<Blob> {
+  const bitmaps = await Promise.all(
+    images.map(async (image) => {
+      const res = await fetch(image.secureUrl, { mode: "cors" });
+      if (!res.ok) throw new Error(`Không tải được ảnh "${image.title}".`);
+      const blob = await res.blob();
+      return createImageBitmap(blob);
+    })
+  );
+
+  try {
+    const maxNaturalWidth = Math.max(...bitmaps.map((b) => b.width));
+    const targetWidth = Math.min(1800, Math.max(1000, maxNaturalWidth));
+    const gap = 20;
+    const padding = 20;
+
+    const scaled = bitmaps.map((bmp) => {
+      const scale = targetWidth / bmp.width;
+      return {
+        bmp,
+        width: targetWidth,
+        height: Math.round(bmp.height * scale),
+      };
+    });
+
+    const totalHeight =
+      padding * 2 +
+      scaled.reduce((sum, item) => sum + item.height, 0) +
+      gap * Math.max(0, scaled.length - 1);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = targetWidth + padding * 2;
+    canvas.height = totalHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Không khởi tạo được Canvas.");
+
+    ctx.fillStyle = "#f4f5f7";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    let y = padding;
+    for (const item of scaled) {
+      ctx.drawImage(item.bmp, padding, y, item.width, item.height);
+      y += item.height + gap;
+    }
+
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((b) => {
+        if (b) resolve(b);
+        else reject(new Error("Không xuất được ảnh ghép PNG."));
+      }, "image/png");
+    });
+  } finally {
+    bitmaps.forEach((bmp) => bmp.close());
+  }
+}
+
+/**
+ * Copies the actual image pixels to the system clipboard (as PNG) using a Promise-backed
+ * ClipboardItem so it preserves the synchronous user gesture on Safari (iOS/macOS), Chrome, and Edge.
  */
 export async function copyActualImageToClipboard(
   image: ImageDTO
@@ -330,37 +593,15 @@ export async function copyActualImageToClipboard(
     return {
       ok: false,
       message:
-        "Copy trực tiếp file ảnh cần kết nối HTTPS (Vercel/localhost) và trình duyệt hỗ trợ Clipboard ảnh.",
+        "Sao chép trực tiếp ảnh cần kết nối HTTPS (Vercel) hoặc localhost. Trên HTTP LAN, hãy mở qua localhost hoặc bản deploy Vercel.",
     };
   }
 
   try {
-    const response = await fetch(image.secureUrl, { mode: "cors" });
-    if (!response.ok) throw new Error("Không tải được dữ liệu ảnh.");
-    const blob = await response.blob();
-
-    let pngBlob: Blob;
-    if (blob.type === "image/png") {
-      pngBlob = blob;
-    } else {
-      const bitmap = await createImageBitmap(blob);
-      const canvas = document.createElement("canvas");
-      canvas.width = bitmap.width;
-      canvas.height = bitmap.height;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("Không khởi tạo được bộ chuyển đổi ảnh.");
-      ctx.drawImage(bitmap, 0, 0);
-      bitmap.close();
-      pngBlob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob((b) => {
-          if (b) resolve(b);
-          else reject(new Error("Chuyển đổi PNG thất bại."));
-        }, "image/png");
-      });
-    }
-
+    // Pass Promise<Blob> directly inside ClipboardItem so Safari doesn't expire the click gesture
+    const pngPromise = fetchImageAsPngBlob(image.secureUrl);
     await navigator.clipboard.write([
-      new ClipboardItem({ "image/png": pngBlob }),
+      new ClipboardItem({ "image/png": pngPromise }),
     ]);
 
     void fetch(`/api/images/${image.id}/share`, { method: "POST" }).catch(
@@ -370,7 +611,7 @@ export async function copyActualImageToClipboard(
     return {
       ok: true,
       message:
-        "Đã copy ảnh gốc — bạn có thể Dán (Ctrl+V) thẳng vào khung chat Zalo!",
+        `Đã sao chép ảnh "${image.title}" — bấm Dán (Ctrl+V) thẳng vào Zalo / Messenger / Word!`,
     };
   } catch (err: unknown) {
     return {
@@ -378,7 +619,170 @@ export async function copyActualImageToClipboard(
       message:
         err instanceof Error
           ? err.message
-          : "Không thể copy ảnh vào bộ nhớ tạm.",
+          : "Không thể sao chép ảnh vào bộ nhớ tạm.",
+    };
+  }
+}
+
+/**
+ * Stitches multiple selected images vertically in exact order (1 -> 2 -> ...)
+ * and copies the combined HD image directly to clipboard so you can Ctrl+V straight into Zalo!
+ */
+export async function copyMergedImagesToClipboard(
+  images: ImageDTO[]
+): Promise<{ ok: boolean; message: string }> {
+  if (images.length === 0) {
+    return { ok: false, message: "Chưa chọn ảnh nào để sao chép." };
+  }
+  if (images.length === 1) {
+    return copyActualImageToClipboard(images[0]);
+  }
+
+  if (
+    typeof window === "undefined" ||
+    !window.isSecureContext ||
+    typeof navigator === "undefined" ||
+    !navigator.clipboard?.write ||
+    typeof ClipboardItem === "undefined"
+  ) {
+    return {
+      ok: false,
+      message:
+        "Sao chép ảnh ghép cần kết nối HTTPS (Vercel) hoặc localhost.",
+    };
+  }
+
+  try {
+    const pngPromise = mergeImagesVerticallyToPngBlob(images);
+    await navigator.clipboard.write([
+      new ClipboardItem({ "image/png": pngPromise }),
+    ]);
+
+    void Promise.allSettled(
+      images.map((img) =>
+        fetch(`/api/images/${img.id}/share`, { method: "POST" })
+      )
+    );
+
+    return {
+      ok: true,
+      message: `Đã sao chép ảnh ghép ${images.length} ảnh đúng thứ tự — bấm Dán (Ctrl+V) thẳng vào Zalo!`,
+    };
+  } catch (err: unknown) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error
+          ? err.message
+          : "Không thể sao chép ảnh ghép vào bộ nhớ tạm.",
+    };
+  }
+}
+
+/**
+ * Extracts pasted image File(s) from a browser ClipboardEvent (`paste` / Ctrl+V).
+ */
+export function extractImagesFromClipboardEvent(
+  event: ClipboardEvent
+): File[] {
+  const items = event.clipboardData?.items;
+  if (!items) return [];
+
+  const nowTag = new Date()
+    .toTimeString()
+    .slice(0, 8)
+    .replace(/:/g, "");
+  const files: File[] = [];
+
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    if (item.kind === "file" && item.type.startsWith("image/")) {
+      const rawFile = item.getAsFile();
+      if (!rawFile) continue;
+      const ext = rawFile.type.split("/")[1]?.replace("jpeg", "jpg") || "png";
+      const hasUsefulName =
+        rawFile.name &&
+        rawFile.name !== "image.png" &&
+        rawFile.name !== "image.jpg";
+      const name = hasUsefulName
+        ? rawFile.name
+        : `Anh-dan-${nowTag}-${files.length + 1}.${ext}`;
+      files.push(
+        new File([rawFile], name, {
+          type: rawFile.type || `image/${ext}`,
+          lastModified: Date.now() + files.length,
+        })
+      );
+    }
+  }
+
+  return files;
+}
+
+/**
+ * Reads image(s) from the system clipboard via the Async Clipboard API (`navigator.clipboard.read()`),
+ * enabling a 1-tap "Dán ảnh" button on mobile and desktop browsers.
+ */
+export async function readImagesFromSystemClipboard(): Promise<{
+  files: File[];
+  error?: string;
+}> {
+  if (
+    typeof window === "undefined" ||
+    !window.isSecureContext ||
+    typeof navigator === "undefined" ||
+    !navigator.clipboard?.read
+  ) {
+    return {
+      files: [],
+      error:
+        "Nút Dán ảnh trực tiếp cần HTTPS (Vercel) hoặc localhost — trên máy tính bạn vẫn có thể bấm Ctrl+V trực tiếp!",
+    };
+  }
+
+  try {
+    const clipboardItems = await navigator.clipboard.read();
+    const files: File[] = [];
+    const nowTag = new Date()
+      .toTimeString()
+      .slice(0, 8)
+      .replace(/:/g, "");
+
+    for (const item of clipboardItems) {
+      const imageType = item.types.find((t) => t.startsWith("image/"));
+      if (!imageType) continue;
+      const blob = await item.getType(imageType);
+      const ext = imageType.split("/")[1]?.replace("jpeg", "jpg") || "png";
+      files.push(
+        new File([blob], `Anh-dan-${nowTag}-${files.length + 1}.${ext}`, {
+          type: imageType,
+          lastModified: Date.now() + files.length,
+        })
+      );
+    }
+
+    if (files.length === 0) {
+      return {
+        files: [],
+        error: "Không có ảnh nào trong bộ nhớ tạm (Clipboard).",
+      };
+    }
+
+    return { files };
+  } catch (err: unknown) {
+    if (err instanceof Error && err.name === "NotAllowedError") {
+      return {
+        files: [],
+        error:
+          "Trình duyệt chưa cấp quyền đọc Clipboard — hãy chọn Cho phép (Allow) hoặc bấm Ctrl+V trực tiếp.",
+      };
+    }
+    return {
+      files: [],
+      error:
+        err instanceof Error
+          ? err.message
+          : "Không đọc được ảnh từ Clipboard.",
     };
   }
 }

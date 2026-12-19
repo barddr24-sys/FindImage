@@ -6,6 +6,7 @@ import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
+  ClipboardPaste,
   CloudUpload,
   FolderUp,
   ImagePlus,
@@ -15,6 +16,10 @@ import {
   X,
 } from "lucide-react";
 import { formatBytes } from "@/lib/imageUrls";
+import {
+  extractImagesFromClipboardEvent,
+  readImagesFromSystemClipboard,
+} from "@/lib/shareFiles";
 import type { ImageDTO } from "@/lib/types";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB Cloudinary Free limit
@@ -35,6 +40,8 @@ interface UploadDialogProps {
   existingAlbums: string[];
   defaultAlbum?: string;
   startingSortOrder?: number;
+  initialFiles?: File[];
+  onInitialFilesConsumed?: () => void;
   passcodeRequired: boolean;
   savedPasscode: string;
   onSavePasscode: (passcode: string) => void;
@@ -120,6 +127,8 @@ export function UploadDialog({
   existingAlbums,
   defaultAlbum = "",
   startingSortOrder,
+  initialFiles,
+  onInitialFilesConsumed,
   passcodeRequired,
   savedPasscode,
   onSavePasscode,
@@ -137,6 +146,7 @@ export function UploadDialog({
   const [passcode, setPasscode] = useState(savedPasscode);
   const [isDragging, setIsDragging] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [pastingClipboard, setPastingClipboard] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -148,6 +158,46 @@ export function UploadDialog({
       setAlbum(defaultAlbum);
     }
   }, [open, defaultAlbum]);
+
+  // Accept files pasted globally before the dialog opened
+  useEffect(() => {
+    if (open && initialFiles && initialFiles.length > 0) {
+      addFiles(initialFiles, false);
+      onInitialFilesConsumed?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialFiles]);
+
+  // Support Ctrl+V / Cmd+V directly while the upload dialog is open
+  useEffect(() => {
+    if (!open || isSubmitting) return;
+    const onPaste = (event: ClipboardEvent) => {
+      const files = extractImagesFromClipboardEvent(event);
+      if (files.length > 0) {
+        event.preventDefault();
+        addFiles(files, false);
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, isSubmitting]);
+
+  async function handlePasteButtonClick() {
+    if (pastingClipboard || isSubmitting) return;
+    setPastingClipboard(true);
+    setGlobalError(null);
+    try {
+      const result = await readImagesFromSystemClipboard();
+      if (result.files.length > 0) {
+        addFiles(result.files, false);
+      } else if (result.error) {
+        setGlobalError(result.error);
+      }
+    } finally {
+      setPastingClipboard(false);
+    }
+  }
 
   // Manage native modal lifecycle cleanly
   useEffect(() => {
@@ -543,7 +593,7 @@ export function UploadDialog({
               className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-amber-400 sm:bg-white/5 sm:border sm:border-white/15 px-4 py-2.5 text-sm font-semibold sm:font-medium text-slate-950 sm:text-slate-100 shadow-lg sm:shadow-none transition hover:bg-amber-300 sm:hover:bg-white/10 disabled:opacity-50"
             >
               <ImagePlus className="h-4 w-4 sm:text-indigo-300" />
-              Chọn nhiều ảnh từ thiết bị
+              Chọn nhiều ảnh
             </button>
 
             <button
@@ -553,12 +603,26 @@ export function UploadDialog({
               className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 sm:border-0 sm:bg-amber-400 px-4 py-2.5 text-sm font-medium sm:font-semibold text-slate-100 sm:text-slate-950 sm:shadow-lg sm:shadow-amber-950/30 transition hover:bg-white/10 sm:hover:bg-amber-300 disabled:opacity-50"
             >
               <FolderUp className="h-4 w-4 text-amber-300 sm:text-slate-950" />
-              Chọn cả thư mục (máy tính)
+              Chọn cả thư mục
+            </button>
+
+            <button
+              type="button"
+              disabled={isSubmitting || pastingClipboard}
+              onClick={() => void handlePasteButtonClick()}
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-indigo-400/35 bg-indigo-500/15 px-4 py-2.5 text-sm font-semibold text-indigo-200 transition hover:bg-indigo-500/25 disabled:opacity-50"
+            >
+              {pastingClipboard ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <ClipboardPaste className="h-4 w-4" />
+              )}
+              Dán ảnh (Ctrl+V)
             </button>
           </div>
 
           <p className="mt-3 text-xs text-slate-400">
-            Khi chọn thư mục, tên thư mục và thứ tự ảnh (1, 2, 3...) sẽ tự động được giữ nguyên như trên máy tính.
+            Hỗ trợ kéo thả, chọn cả thư mục, hoặc bấm <strong>Ctrl+V</strong> / <strong>Dán ảnh</strong> để dán ảnh vừa sao chép hoặc chụp màn hình.
           </p>
         </div>
 
