@@ -8,8 +8,8 @@ import {
   CheckCircle2,
   ClipboardPaste,
   CloudUpload,
+  FilePlus2,
   FolderUp,
-  ImagePlus,
   Loader2,
   Lock,
   Trash2,
@@ -21,18 +21,27 @@ import {
   ensureImageWithinLimit,
 } from "@/lib/imageCompressor";
 import {
+  classifyFileMeta,
+  getFileCategoryLabel,
+  MAX_BYTES_BY_RESOURCE,
+  type CloudinaryResourceType,
+  type FileCategory,
+} from "@/lib/fileTypes";
+import {
   extractImagesFromClipboardEvent,
   readImagesFromSystemClipboard,
 } from "@/lib/shareFiles";
 import type { ImageDTO } from "@/lib/types";
-
-const MAX_FILE_BYTES = CLOUDINARY_MAX_BYTES; // 10 MB Cloudinary Free limit
+import { FileCategoryBadgeIcon } from "./MediaPreviewTile";
 
 interface QueuedFile {
   localId: string;
   file: File;
-  previewUrl: string;
+  previewUrl: string | null;
   title: string;
+  resourceType: CloudinaryResourceType;
+  fileCategory: FileCategory;
+  format: string;
   status: "ready" | "optimizing" | "uploading" | "saving" | "done" | "error";
   progress: number;
   optimizedNote?: string;
@@ -59,12 +68,13 @@ interface SignatureResponse {
   folder: string;
   timestamp: number;
   signature: string;
+  resourceType: CloudinaryResourceType;
   uploadUrl: string;
   maxFileBytes: number;
 }
 
 function defaultTitleFromFilename(name: string): string {
-  return name.replace(/\.[^/.]+$/, "").trim() || "Ảnh mới";
+  return name.replace(/\.[^/.]+$/, "").trim() || "Tệp mới";
 }
 
 function naturalSortFiles(files: File[]): File[] {
@@ -109,7 +119,7 @@ function uploadFileDirectToCloudinary(
           reject(
             new Error(
               json.error?.message ||
-                `Cloudinary từ chối file (HTTP ${xhr.status}).`
+                `Cloudinary từ chối tệp (HTTP ${xhr.status}).`
             )
           );
         }
@@ -119,7 +129,7 @@ function uploadFileDirectToCloudinary(
     };
 
     xhr.onerror = () => {
-      reject(new Error("Mất kết nối mạng khi gửi ảnh lên Cloudinary."));
+      reject(new Error("Mất kết nối mạng khi gửi tệp lên Cloudinary."));
     };
 
     xhr.send(formData);
@@ -164,7 +174,6 @@ export function UploadDialog({
     }
   }, [open, defaultAlbum]);
 
-  // Accept files pasted globally before the dialog opened
   useEffect(() => {
     if (open && initialFiles && initialFiles.length > 0) {
       addFiles(initialFiles, false);
@@ -173,7 +182,6 @@ export function UploadDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialFiles]);
 
-  // Support Ctrl+V / Cmd+V directly while the upload dialog is open
   useEffect(() => {
     if (!open || isSubmitting) return;
     const onPaste = (event: ClipboardEvent) => {
@@ -204,7 +212,6 @@ export function UploadDialog({
     }
   }
 
-  // Manage native modal lifecycle cleanly
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -216,7 +223,6 @@ export function UploadDialog({
     }
   }, [open]);
 
-  // Fallback for browsers without <dialog closedby="any"> support
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
@@ -251,7 +257,9 @@ export function UploadDialog({
 
   useEffect(() => {
     return () => {
-      queue.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+      queue.forEach((item) => {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -260,7 +268,6 @@ export function UploadDialog({
     setGlobalError(null);
     const rawList = Array.from(files);
 
-    // Auto-detect folder name when user selects an entire folder (e.g. "Hiến Máu Tình Nguyện")
     if (fromFolderPicker && rawList.length > 0 && !defaultAlbum) {
       const firstRel = (
         rawList[0] as File & { webkitRelativePath?: string }
@@ -273,33 +280,46 @@ export function UploadDialog({
       }
     }
 
-    // Natural sort (1, 2, ..., 10) so uploaded order matches Windows Explorer exactly
     const sortedList = naturalSortFiles(rawList);
     const nextItems: QueuedFile[] = [];
-    let skippedNonImage = 0;
 
     for (const file of sortedList) {
-      if (!file.type.startsWith("image/")) {
-        skippedNonImage += 1;
+      // Skip hidden OS junk files like Thumbs.db / .DS_Store
+      if (
+        file.name === ".DS_Store" ||
+        file.name.toLowerCase() === "thumbs.db" ||
+        file.name.toLowerCase() === "desktop.ini"
+      ) {
         continue;
       }
 
-      const needsAutoOptimize = file.size > MAX_FILE_BYTES;
+      const meta = classifyFileMeta(file.name, file.type);
+      const maxAllowed = MAX_BYTES_BY_RESOURCE[meta.resourceType];
+      const isImageOverLimit =
+        meta.resourceType === "image" && file.size > CLOUDINARY_MAX_BYTES;
+      const isNonImageOverLimit =
+        meta.resourceType !== "image" && file.size > maxAllowed;
+
       nextItems.push({
         localId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
         file,
-        previewUrl: URL.createObjectURL(file),
+        previewUrl:
+          meta.fileCategory === "image" ? URL.createObjectURL(file) : null,
         title: defaultTitleFromFilename(file.name),
-        status: "ready",
+        resourceType: meta.resourceType,
+        fileCategory: meta.fileCategory,
+        format: meta.format,
+        status: isNonImageOverLimit ? "error" : "ready",
         progress: 0,
-        optimizedNote: needsAutoOptimize
-          ? `Vượt 10 MB (${formatBytes(file.size)}) — sẽ tự nén giữ nét tối đa về ~9.8 MB`
+        optimizedNote: isImageOverLimit
+          ? `Ảnh vượt 10 MB (${formatBytes(file.size)}) — sẽ tự nén giữ nét tối đa về ~9.8 MB`
+          : undefined,
+        error: isNonImageOverLimit
+          ? `Vượt giới hạn ${formatBytes(maxAllowed)} gói Cloudinary Free cho ${getFileCategoryLabel(
+              meta.fileCategory
+            )} (${formatBytes(file.size)}).`
           : undefined,
       });
-    }
-
-    if (skippedNonImage > 0 && nextItems.length === 0) {
-      setGlobalError("Không tìm thấy file ảnh hợp lệ nào trong lựa chọn của bạn.");
     }
 
     if (nextItems.length > 0) {
@@ -321,13 +341,15 @@ export function UploadDialog({
   function removeItem(localId: string) {
     setQueue((prev) => {
       const target = prev.find((i) => i.localId === localId);
-      if (target) URL.revokeObjectURL(target.previewUrl);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
       return prev.filter((i) => i.localId !== localId);
     });
   }
 
   function clearCompletedAndReset() {
-    queue.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+    queue.forEach((item) => {
+      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    });
     setQueue([]);
     setDescription("");
     setTagsInput("");
@@ -336,17 +358,21 @@ export function UploadDialog({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const validItems = queue.filter(
-      (item) => item.status === "ready" || item.status === "error"
-    );
+    const validItems = queue.filter((item) => {
+      if (item.status === "done") return false;
+      if (item.resourceType !== "image") {
+        return item.file.size <= MAX_BYTES_BY_RESOURCE[item.resourceType];
+      }
+      return true;
+    });
 
     if (validItems.length === 0) {
-      setGlobalError("Vui lòng chọn ít nhất 1 ảnh hợp lệ để tải lên.");
+      setGlobalError("Vui lòng chọn ít nhất 1 tệp hợp lệ để tải lên.");
       return;
     }
 
     if (passcodeRequired && !passcode.trim()) {
-      setGlobalError("Vui lòng nhập mã bảo vệ quản trị trước khi tải ảnh lên.");
+      setGlobalError("Vui lòng nhập mã bảo vệ quản trị trước khi tải lên.");
       return;
     }
 
@@ -367,14 +393,16 @@ export function UploadDialog({
     const createdItems: ImageDTO[] = [];
     let resolvedFolderSlug: string | undefined;
 
-    // Upload sequentially in exact queue order so sortOrder in MongoDB matches 1 -> 2 -> 3...
     for (let idx = 0; idx < validItems.length; idx += 1) {
       const item = validItems[idx];
       try {
         let fileToUpload = item.file;
 
-        // Auto-optimize ONLY if file exceeds Cloudinary's 10 MB limit (files <= 10 MB stay 100% original!)
-        if (fileToUpload.size > MAX_FILE_BYTES) {
+        // Auto-optimize ONLY raster images > 10 MB
+        if (
+          item.resourceType === "image" &&
+          fileToUpload.size > CLOUDINARY_MAX_BYTES
+        ) {
           setQueue((prev) =>
             prev.map((q) =>
               q.localId === item.localId
@@ -390,7 +418,7 @@ export function UploadDialog({
 
           const opt = await ensureImageWithinLimit(
             fileToUpload,
-            MAX_FILE_BYTES
+            CLOUDINARY_MAX_BYTES
           );
           fileToUpload = opt.file;
 
@@ -419,6 +447,7 @@ export function UploadDialog({
         const sigRes = await fetch("/api/uploads/signature", {
           method: "POST",
           headers,
+          body: JSON.stringify({ resourceType: item.resourceType }),
         });
 
         const sigData = (await sigRes.json()) as SignatureResponse & {
@@ -451,6 +480,9 @@ export function UploadDialog({
 
         const payload: Record<string, unknown> = {
           publicId: uploaded.public_id,
+          resourceType: item.resourceType,
+          fileCategory: item.fileCategory,
+          mimeType: fileToUpload.type || "",
           title:
             item.title.trim() || defaultTitleFromFilename(fileToUpload.name),
           description: description.trim(),
@@ -477,7 +509,7 @@ export function UploadDialog({
 
         if (!saveRes.ok || !saveData.item) {
           throw new Error(
-            saveData.message || "Không thể lưu thông tin ảnh vào database."
+            saveData.message || "Không thể lưu thông tin tệp vào database."
           );
         }
 
@@ -495,7 +527,7 @@ export function UploadDialog({
         );
       } catch (err: unknown) {
         const msg =
-          err instanceof Error ? err.message : "Tải ảnh lên thất bại.";
+          err instanceof Error ? err.message : "Tải tệp lên thất bại.";
         setQueue((prev) =>
           prev.map((q) =>
             q.localId === item.localId
@@ -518,9 +550,13 @@ export function UploadDialog({
     }
   }
 
-  const readyCount = queue.filter(
-    (q) => q.status === "ready" || q.status === "error"
-  ).length;
+  const readyCount = queue.filter((q) => {
+    if (q.status === "done") return false;
+    if (q.resourceType !== "image") {
+      return q.file.size <= MAX_BYTES_BY_RESOURCE[q.resourceType];
+    }
+    return true;
+  }).length;
 
   return (
     <dialog
@@ -528,18 +564,13 @@ export function UploadDialog({
       aria-labelledby={titleId}
       {...({ closedby: isSubmitting ? "none" : "any" } as Record<string, string>)}
       onCancel={(e) => {
-        if (isSubmitting) {
-          e.preventDefault();
-        }
+        if (isSubmitting) e.preventDefault();
       }}
       onClose={() => {
-        if (!isSubmitting) {
-          onClose();
-        }
+        if (!isSubmitting) onClose();
       }}
       className="mt-auto mb-0 mx-0 sm:m-auto w-full max-w-none sm:w-[min(94vw,46rem)] max-h-[92dvh] rounded-t-3xl rounded-b-none sm:rounded-3xl border border-white/12 bg-[#10141f] p-0 text-slate-100 shadow-2xl shadow-black/70"
     >
-      {/* Mobile sheet grab handle */}
       <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden="true">
         <div className="h-1 w-10 rounded-full bg-white/20" />
       </div>
@@ -547,14 +578,14 @@ export function UploadDialog({
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5 sm:px-6 sm:py-4">
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-2xl bg-amber-400/15 text-amber-300">
-            <FolderUp className="h-5 w-5" />
+            <CloudUpload className="h-5 w-5" />
           </div>
           <div className="min-w-0">
             <h1 id={titleId} className="truncate text-base sm:text-lg font-semibold text-white">
-              Tải thư mục hoặc nhiều ảnh lên
+              Tải lên Ảnh, Video, PDF & Tài liệu
             </h1>
             <p className="truncate text-[11px] sm:text-xs text-slate-400">
-              Ảnh ≤ 10 MB giữ 100% gốc • Ảnh &gt; 10 MB tự tối ưu sát 10 MB
+              Ảnh tự nén nếu &gt; 10 MB • Video/Âm thanh tới 100 MB • PDF/Word/ZIP tới 10 MB
             </p>
           </div>
         </div>
@@ -563,7 +594,7 @@ export function UploadDialog({
           type="button"
           disabled={isSubmitting}
           onClick={() => dialogRef.current?.close()}
-          aria-label="Đóng hộp thoại tải ảnh"
+          aria-label="Đóng hộp thoại tải lên"
           className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-400 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
         >
           <X className="h-5 w-5" />
@@ -574,7 +605,6 @@ export function UploadDialog({
         onSubmit={handleSubmit}
         className="max-h-[calc(92dvh-84px)] overflow-y-auto p-4 sm:p-6 pb-safe sm:pb-6 space-y-4 sm:space-y-5"
       >
-        {/* Dropzone with both Folder Picker and Multi-Image Picker */}
         <div
           onDragOver={(e) => {
             e.preventDefault();
@@ -588,7 +618,7 @@ export function UploadDialog({
               addFiles(e.dataTransfer.files, false);
             }
           }}
-          className={`relative rounded-2xl border-2 border-dashed p-6 text-center transition ${
+          className={`relative rounded-2xl border-2 border-dashed p-5 sm:p-6 text-center transition ${
             isDragging
               ? "border-amber-400 bg-amber-400/10"
               : "border-white/15 bg-white/[0.02] hover:border-white/25"
@@ -597,7 +627,6 @@ export function UploadDialog({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
             multiple
             className="hidden"
             onChange={(e) => {
@@ -611,7 +640,6 @@ export function UploadDialog({
           <input
             ref={folderInputRef}
             type="file"
-            accept="image/*"
             multiple
             {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
             className="hidden"
@@ -630,8 +658,8 @@ export function UploadDialog({
               onClick={() => fileInputRef.current?.click()}
               className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-amber-400 sm:bg-white/5 sm:border sm:border-white/15 px-4 py-2.5 text-sm font-semibold sm:font-medium text-slate-950 sm:text-slate-100 shadow-lg sm:shadow-none transition hover:bg-amber-300 sm:hover:bg-white/10 disabled:opacity-50"
             >
-              <ImagePlus className="h-4 w-4 sm:text-indigo-300" />
-              Chọn nhiều ảnh
+              <FilePlus2 className="h-4 w-4 sm:text-indigo-300" />
+              Chọn tệp (Ảnh, PDF, Video...)
             </button>
 
             <button
@@ -660,7 +688,9 @@ export function UploadDialog({
           </div>
 
           <p className="mt-3 text-xs text-slate-400">
-            Hỗ trợ kéo thả, chọn cả thư mục, hoặc bấm <strong>Ctrl+V</strong> / <strong>Dán ảnh</strong> để dán ảnh vừa sao chép hoặc chụp màn hình.
+            Hỗ trợ mọi định dạng: <strong>Ảnh</strong>, <strong>PDF</strong>,{" "}
+            <strong>Word / Excel / PowerPoint</strong>, <strong>Video (MP4/MOV)</strong>,{" "}
+            <strong>Âm thanh (MP3/M4A)</strong>, <strong>ZIP / RAR / TXT</strong>.
           </p>
         </div>
 
@@ -669,7 +699,7 @@ export function UploadDialog({
           <div className="space-y-2.5">
             <div className="flex items-center justify-between text-xs text-slate-400">
               <span>
-                Thứ tự hiển thị khi chia sẻ ({queue.length} ảnh — dùng mũi tên ↑ ↓ để sắp xếp)
+                Thứ tự hiển thị ({queue.length} tệp — dùng ↑ ↓ để sắp xếp)
               </span>
               {!isSubmitting && (
                 <button
@@ -692,12 +722,25 @@ export function UploadDialog({
                     {idx + 1}
                   </span>
 
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={item.previewUrl}
-                    alt={item.title}
-                    className="h-14 w-14 shrink-0 rounded-xl object-contain bg-black/50"
-                  />
+                  {item.previewUrl ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={item.previewUrl}
+                      alt={item.title}
+                      className="h-14 w-14 shrink-0 rounded-xl object-contain bg-black/50"
+                    />
+                  ) : (
+                    <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-xl border border-white/10 bg-black/50">
+                      <FileCategoryBadgeIcon
+                        category={item.fileCategory}
+                        format={item.format}
+                        className="h-6 w-6"
+                      />
+                      <span className="mt-0.5 text-[9px] font-bold uppercase text-slate-300">
+                        {item.format.slice(0, 5)}
+                      </span>
+                    </div>
+                  )}
 
                   <div className="min-w-0 flex-1 space-y-1">
                     <input
@@ -712,31 +755,32 @@ export function UploadDialog({
                           )
                         );
                       }}
-                      placeholder="Tên ảnh"
+                      placeholder="Tên tệp"
                       className="w-full rounded-lg border border-white/10 bg-black/30 px-2.5 py-1 text-sm text-white placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
                     />
 
                     <div className="flex items-center justify-between text-[11px] text-slate-400">
                       <span className="truncate">
-                        {item.file.name} • {formatBytes(item.file.size)}
+                        {getFileCategoryLabel(item.fileCategory)} • {item.file.name} •{" "}
+                        {formatBytes(item.file.size)}
                       </span>
                       {item.status === "optimizing" && (
-                        <span className="text-amber-300 font-medium">
-                          Đang tối ưu về &lt; 10 MB...
+                        <span className="shrink-0 text-amber-300 font-medium">
+                          Đang tối ưu &lt; 10 MB...
                         </span>
                       )}
                       {item.status === "uploading" && (
-                        <span className="text-indigo-300 font-medium">
+                        <span className="shrink-0 text-indigo-300 font-medium">
                           Đang tải {item.progress}%
                         </span>
                       )}
                       {item.status === "saving" && (
-                        <span className="text-amber-300 font-medium">
+                        <span className="shrink-0 text-amber-300 font-medium">
                           Đang lưu...
                         </span>
                       )}
                       {item.status === "done" && (
-                        <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
+                        <span className="inline-flex shrink-0 items-center gap-1 text-emerald-400 font-medium">
                           <CheckCircle2 className="h-3.5 w-3.5" /> Xong
                         </span>
                       )}
@@ -782,7 +826,7 @@ export function UploadDialog({
                         disabled={idx === 0}
                         onClick={() => moveItem(idx, -1)}
                         title="Đưa lên trước"
-                        aria-label={`Đưa ảnh ${item.title} lên trước`}
+                        aria-label={`Đưa ${item.title} lên trước`}
                         className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white disabled:opacity-25"
                       >
                         <ArrowUp className="h-3.5 w-3.5" />
@@ -792,7 +836,7 @@ export function UploadDialog({
                         disabled={idx === queue.length - 1}
                         onClick={() => moveItem(idx, 1)}
                         title="Đưa xuống sau"
-                        aria-label={`Đưa ảnh ${item.title} xuống sau`}
+                        aria-label={`Đưa ${item.title} xuống sau`}
                         className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white disabled:opacity-25"
                       >
                         <ArrowDown className="h-3.5 w-3.5" />
@@ -800,7 +844,7 @@ export function UploadDialog({
                       <button
                         type="button"
                         onClick={() => removeItem(item.localId)}
-                        aria-label={`Bỏ ảnh ${item.title}`}
+                        aria-label={`Bỏ ${item.title}`}
                         className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-300"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -825,7 +869,7 @@ export function UploadDialog({
               value={album}
               disabled={isSubmitting}
               onChange={(e) => setAlbum(e.target.value)}
-              placeholder="Ví dụ: Hiến Máu Tình Nguyện"
+              placeholder="Ví dụ: Hồ sơ, Tài liệu, Video..."
               list="existing-albums-datalist"
               className="w-full min-h-11 rounded-xl border border-amber-400/30 bg-black/35 px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
             />
@@ -845,7 +889,7 @@ export function UploadDialog({
               value={tagsInput}
               disabled={isSubmitting}
               onChange={(e) => setTagsInput(e.target.value)}
-              placeholder="giấy chứng nhận, hồ sơ..."
+              placeholder="hồ sơ, pdf, video, tài liệu..."
               className="w-full min-h-11 rounded-xl border border-white/10 bg-black/30 px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
             />
           </div>
@@ -860,7 +904,7 @@ export function UploadDialog({
             value={description}
             disabled={isSubmitting}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="Ghi chú ngắn gọn cho bộ ảnh..."
+            placeholder="Mô tả ngắn gọn cho bộ tệp..."
             className="w-full rounded-xl border border-white/10 bg-black/30 px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
           />
         </div>
@@ -869,14 +913,14 @@ export function UploadDialog({
           <div>
             <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-amber-300">
               <Lock className="h-3.5 w-3.5" />
-              Mã bảo vệ quản trị (Admin Passcode)
+              Mã bảo vệ quản trị
             </label>
             <input
               type="password"
               value={passcode}
               disabled={isSubmitting}
               onChange={(e) => setPasscode(e.target.value)}
-              placeholder="Nhập ADMIN_PASSCODE"
+              placeholder="Nhập mã bảo vệ"
               className="w-full rounded-xl border border-amber-400/30 bg-black/30 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
             />
           </div>
@@ -915,7 +959,7 @@ export function UploadDialog({
             ) : (
               <>
                 <CloudUpload className="h-4 w-4" />
-                Tải lên đúng thứ tự ({readyCount})
+                Tải lên ({readyCount})
               </>
             )}
           </button>

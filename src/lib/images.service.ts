@@ -11,10 +11,13 @@ import {
   type ImageDTO,
 } from "@/lib/types";
 
+import type { FileCategory } from "@/lib/fileTypes";
+
 export interface QueryImagesParams {
   q?: string;
   album?: string;
   tag?: string;
+  category?: FileCategory | "all";
   sort?: "order" | "newest" | "downloads" | "views";
   page?: number;
   limit?: number;
@@ -46,12 +49,14 @@ export async function queryGallery(
   const trimmedQ = params.q?.trim();
   const trimmedAlbum = params.album?.trim();
   const trimmedTag = params.tag?.trim().toLowerCase();
+  const trimmedCategory = params.category?.trim().toLowerCase();
   const sortKey = params.sort || "newest";
 
   const isDefaultHomeQuery =
     !trimmedQ &&
     (!trimmedAlbum || trimmedAlbum === "all") &&
     !trimmedTag &&
+    (!trimmedCategory || trimmedCategory === "all") &&
     sortKey === "order" &&
     page === 1 &&
     limit === 24;
@@ -84,6 +89,23 @@ export async function queryGallery(
 
   if (trimmedTag) {
     filter.tags = trimmedTag;
+  }
+
+  if (trimmedCategory && trimmedCategory !== "all") {
+    if (trimmedCategory === "image") {
+      // Include legacy docs that predate fileCategory field
+      filter.$and = [
+        ...(Array.isArray(filter.$and) ? filter.$and : []),
+        {
+          $or: [
+            { fileCategory: "image" },
+            { fileCategory: { $exists: false } },
+          ],
+        },
+      ];
+    } else {
+      filter.fileCategory = trimmedCategory;
+    }
   }
 
   const sortMap: Record<string, Record<string, SortOrder>> = {

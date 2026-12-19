@@ -1,4 +1,8 @@
 import { v2 as cloudinary } from "cloudinary";
+import {
+  MAX_BYTES_BY_RESOURCE,
+  type CloudinaryResourceType,
+} from "@/lib/fileTypes";
 
 export interface CloudinaryParsedConfig {
   cloudName: string;
@@ -23,7 +27,9 @@ export function getCloudinaryConfig(): CloudinaryParsedConfig {
   try {
     parsed = new URL(rawUrl);
   } catch {
-    throw new Error("CLOUDINARY_URL không đúng định dạng cloudinary://api_key:api_secret@cloud_name");
+    throw new Error(
+      "CLOUDINARY_URL không đúng định dạng cloudinary://api_key:api_secret@cloud_name"
+    );
   }
 
   const cloudName = parsed.hostname;
@@ -34,7 +40,8 @@ export function getCloudinaryConfig(): CloudinaryParsedConfig {
     throw new Error("CLOUDINARY_URL thiếu cloud_name, api_key hoặc api_secret.");
   }
 
-  const folder = (process.env.CLOUDINARY_FOLDER || "findimage").trim() || "findimage";
+  const folder =
+    (process.env.CLOUDINARY_FOLDER || "findimage").trim() || "findimage";
 
   cloudinary.config({
     cloud_name: cloudName,
@@ -52,10 +59,22 @@ export function getCloudinaryClient() {
   return cloudinary;
 }
 
-export function createSignedUploadParams(customFolder?: string) {
-  const { cloudName, apiKey, apiSecret, folder: defaultFolder } = getCloudinaryConfig();
+export function createSignedUploadParams(options?: {
+  customFolder?: string;
+  resourceType?: CloudinaryResourceType;
+}) {
+  const {
+    cloudName,
+    apiKey,
+    apiSecret,
+    folder: defaultFolder,
+  } = getCloudinaryConfig();
   const timestamp = Math.round(Date.now() / 1000);
-  const folder = customFolder?.trim() || defaultFolder;
+  const folder = options?.customFolder?.trim() || defaultFolder;
+  const resourceType: CloudinaryResourceType =
+    options?.resourceType === "video" || options?.resourceType === "raw"
+      ? options.resourceType
+      : "image";
 
   // Keep original file untouched (no incoming compression/transformation)
   const paramsToSign: Record<string, string | number> = {
@@ -73,7 +92,9 @@ export function createSignedUploadParams(customFolder?: string) {
     folder,
     timestamp,
     signature,
-    uploadUrl: `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
+    resourceType,
+    uploadUrl: `https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/upload`,
+    maxFileBytes: MAX_BYTES_BY_RESOURCE[resourceType],
   };
 }
 
@@ -85,44 +106,55 @@ export interface VerifiedCloudinaryAsset {
   width: number;
   height: number;
   bytes: number;
-  resourceType: string;
+  duration: number;
+  resourceType: CloudinaryResourceType;
 }
 
 export async function verifyCloudinaryAsset(
-  publicId: string
+  publicId: string,
+  resourceType: CloudinaryResourceType = "image"
 ): Promise<VerifiedCloudinaryAsset> {
   const client = getCloudinaryClient();
   const { folder } = getCloudinaryConfig();
 
-  // Ensure asset lives inside our configured folder prefix when folder is set
   if (folder && !publicId.startsWith(`${folder}/`)) {
-    throw new Error("Ảnh tải lên không thuộc thư mục lưu trữ hợp lệ của ứng dụng.");
+    throw new Error(
+      "Tệp tải lên không thuộc thư mục lưu trữ hợp lệ của ứng dụng."
+    );
   }
 
   const resource = await client.api.resource(publicId, {
-    resource_type: "image",
+    resource_type: resourceType,
   });
 
   if (!resource || !resource.secure_url || !resource.public_id) {
-    throw new Error("Không tìm thấy ảnh hợp lệ trên Cloudinary.");
+    throw new Error("Không tìm thấy tệp hợp lệ trên Cloudinary.");
   }
+
+  const inferredExt =
+    String(resource.public_id).split(".").pop()?.toLowerCase() || "";
+  const format = String(resource.format || inferredExt || "bin").toLowerCase();
 
   return {
     publicId: String(resource.public_id),
     assetId: resource.asset_id ? String(resource.asset_id) : undefined,
     secureUrl: String(resource.secure_url),
-    format: String(resource.format || "jpg").toLowerCase(),
-    width: Number(resource.width || 1),
-    height: Number(resource.height || 1),
+    format,
+    width: Number(resource.width || 0),
+    height: Number(resource.height || 0),
     bytes: Number(resource.bytes || 1),
-    resourceType: String(resource.resource_type || "image"),
+    duration: Number(resource.duration || 0),
+    resourceType,
   };
 }
 
-export async function deleteCloudinaryAsset(publicId: string): Promise<void> {
+export async function deleteCloudinaryAsset(
+  publicId: string,
+  resourceType: CloudinaryResourceType = "image"
+): Promise<void> {
   const client = getCloudinaryClient();
   await client.uploader.destroy(publicId, {
-    resource_type: "image",
+    resource_type: resourceType,
     invalidate: true,
   });
 }
@@ -132,4 +164,3 @@ export async function pingCloudinary(): Promise<boolean> {
   const res = await client.api.ping();
   return res?.status === "ok";
 }
-

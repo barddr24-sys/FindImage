@@ -34,10 +34,11 @@ import {
   X,
 } from "lucide-react";
 import {
-  buildResponsiveSrcSet,
   buildThumbnailUrl,
+  buildVideoPosterUrl,
   formatBytes,
 } from "@/lib/imageUrls";
+import { getFileCategoryLabel } from "@/lib/fileTypes";
 import { copyTextSafely } from "@/lib/clipboard";
 import {
   copyActualImageToClipboard,
@@ -52,6 +53,7 @@ import {
 import type { FolderDetailDTO, ImageDTO } from "@/lib/types";
 import { UploadDialog } from "./UploadDialog";
 import { ImageDetailDialog } from "./ImageDetailDialog";
+import { MediaPreviewTile } from "./MediaPreviewTile";
 
 interface FolderDetailClientProps {
   initialDetail: FolderDetailDTO;
@@ -216,6 +218,11 @@ export function FolderDetailClient({
     .map((id) => images.find((img) => img.id === id))
     .filter((img): img is ImageDTO => Boolean(img));
 
+  const folderPhotoOnly = images.filter((i) => i.fileCategory === "image");
+  const selectedPhotoOnly = selectedImages.filter(
+    (i) => i.fileCategory === "image"
+  );
+
   async function handleSendSelectedFiles(targetImages?: ImageDTO[]) {
     const list = targetImages ?? selectedImages;
     if (list.length === 0 || sendingSelected) return;
@@ -248,8 +255,14 @@ export function FolderDetailClient({
   }
 
   async function handleExportAndSharePdf(targetImages?: ImageDTO[]) {
-    const list = targetImages ?? selectedImages;
-    if (list.length === 0 || exportingPdf) return;
+    const rawList = targetImages ?? selectedImages;
+    const list = rawList.filter((i) => i.fileCategory === "image");
+    if (list.length === 0 || exportingPdf) {
+      if (list.length === 0) {
+        setErrorMsg("Chức năng xuất PDF áp dụng cho các tệp ảnh.");
+      }
+      return;
+    }
     setExportingPdf(true);
     setPdfProgressText(`Đang tạo PDF 0/${list.length}...`);
     setErrorMsg(null);
@@ -285,20 +298,20 @@ export function FolderDetailClient({
   }
 
   async function handleMergeAndSendSelected() {
-    if (selectedImages.length < 2 || mergingSelected) return;
+    if (selectedPhotoOnly.length < 2 || mergingSelected) return;
     setMergingSelected(true);
     setErrorMsg(null);
 
     try {
       const result = await shareOrDownloadMergedImage(
-        selectedImages,
-        `${folder.name}-ghep-${selectedImages.length}-anh`
+        selectedPhotoOnly,
+        `${folder.name}-ghep-${selectedPhotoOnly.length}-anh`
       );
       if (result.status === "shared") {
         showToast(
           result.downloaded
-            ? `Đã lưu ảnh ghép HD (${selectedImages.length} ảnh đúng thứ tự 1→${selectedImages.length}) về máy!`
-            : `Đã ghép ${selectedImages.length} ảnh đúng thứ tự thành 1 ảnh HD gửi sang Zalo!`
+            ? `Đã lưu ảnh ghép HD (${selectedPhotoOnly.length} ảnh đúng thứ tự 1→${selectedPhotoOnly.length}) về máy!`
+            : `Đã ghép ${selectedPhotoOnly.length} ảnh đúng thứ tự thành 1 ảnh HD gửi sang Zalo!`
         );
         exitSelectMode();
       } else if (result.status === "error") {
@@ -375,14 +388,14 @@ export function FolderDetailClient({
   }
 
   async function handleCopySelectedPhotoOrMerged() {
-    if (selectedImages.length === 0 || copyingPhoto) return;
+    if (selectedPhotoOnly.length === 0 || copyingPhoto) return;
     setCopyingPhoto(true);
     setErrorMsg(null);
     try {
       const res =
-        selectedImages.length === 1
-          ? await copyActualImageToClipboard(selectedImages[0])
-          : await copyMergedImagesToClipboard(selectedImages);
+        selectedPhotoOnly.length === 1
+          ? await copyActualImageToClipboard(selectedPhotoOnly[0])
+          : await copyMergedImagesToClipboard(selectedPhotoOnly);
       if (res.ok) {
         showToast(res.message);
       } else {
@@ -842,11 +855,11 @@ export function FolderDetailClient({
           <section className="rounded-2xl sm:rounded-3xl border border-white/10 bg-white/[0.025] p-3 sm:p-4 space-y-3">
             <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-                {images.length > 0 && (
+                {folderPhotoOnly.length > 0 && (
                   <button
                     type="button"
                     disabled={exportingPdf}
-                    onClick={() => void handleExportAndSharePdf(images)}
+                    onClick={() => void handleExportAndSharePdf(folderPhotoOnly)}
                     className="inline-flex shrink-0 min-h-9 items-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/20 px-3.5 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-50"
                   >
                     {exportingPdf ? (
@@ -857,7 +870,7 @@ export function FolderDetailClient({
                     ) : (
                       <>
                         <FileText className="h-3.5 w-3.5" />
-                        Xuất & gửi PDF ({images.length} trang)
+                        Xuất & gửi PDF ({folderPhotoOnly.length} ảnh)
                       </>
                     )}
                   </button>
@@ -1231,28 +1244,30 @@ export function FolderDetailClient({
                   ) : (
                     !reorderMode && (
                       <div className="absolute right-3.5 top-3.5 sm:right-5 sm:top-5 z-10 flex items-center gap-1.5 opacity-100 sm:opacity-0 transition-opacity group-hover:opacity-100">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleQuickCopyCardImage(image);
-                          }}
-                          title="Sao chép ảnh (dán Ctrl+V vào Zalo)"
-                          aria-label={`Sao chép ảnh ${image.title}`}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/80 text-white shadow-sm transition hover:bg-indigo-500"
-                        >
-                          {copiedCardId === image.id ? (
-                            <Check className="h-4 w-4 text-emerald-400" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" />
-                          )}
-                        </button>
+                        {image.fileCategory === "image" && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleQuickCopyCardImage(image);
+                            }}
+                            title="Sao chép ảnh (dán Ctrl+V vào Zalo)"
+                            aria-label={`Sao chép ảnh ${image.title}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/80 text-white shadow-sm transition hover:bg-indigo-500"
+                          >
+                            {copiedCardId === image.id ? (
+                              <Check className="h-4 w-4 text-emerald-400" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        )}
 
                         <a
                           href={`/api/images/${image.id}/download`}
                           onClick={(e) => e.stopPropagation()}
-                          title="Tải ảnh gốc về máy"
-                          aria-label={`Tải ảnh gốc ${image.title}`}
+                          title="Tải tệp gốc về máy"
+                          aria-label={`Tải tệp gốc ${image.title}`}
                           className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/95 text-slate-950 shadow-sm transition hover:bg-emerald-400"
                         >
                           <Download className="h-4 w-4" />
@@ -1261,7 +1276,7 @@ export function FolderDetailClient({
                     )
                   )}
 
-                  {/* Uncropped document/photo preview tile */}
+                  {/* Multi-format preview tile */}
                   <button
                     type="button"
                     onClick={(e) => {
@@ -1274,20 +1289,12 @@ export function FolderDetailClient({
                     }}
                     className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-xl bg-[#0a0c12] p-1.5 sm:p-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={buildThumbnailUrl(image.secureUrl, 600, "good")}
-                      srcSet={buildResponsiveSrcSet(image.secureUrl)}
-                      sizes="(max-width: 640px) 48vw, (max-width: 1024px) 32vw, 24vw"
-                      alt={image.title}
-                      width={image.width}
-                      height={image.height}
-                      fetchPriority={isHighPriority ? "high" : undefined}
-                      loading={isHighPriority ? undefined : "lazy"}
-                      decoding="async"
-                      className={`max-h-full max-w-full rounded-md object-contain transition-transform duration-200 ${
+                    <MediaPreviewTile
+                      item={image}
+                      priority={isHighPriority}
+                      className={
                         isSelected ? "scale-[0.97]" : "group-hover:scale-[1.02]"
-                      }`}
+                      }
                     />
                   </button>
 
@@ -1312,7 +1319,10 @@ export function FolderDetailClient({
                       {formatBytes(image.bytes)}
                       <span className="hidden sm:inline">
                         {" "}
-                        • {image.width}×{image.height}
+                        •{" "}
+                        {image.width > 0 && image.height > 0
+                          ? `${image.width}×${image.height}`
+                          : getFileCategoryLabel(image.fileCategory)}
                       </span>
                     </div>
 
@@ -1389,18 +1399,20 @@ export function FolderDetailClient({
                       </span>
                     ) : (
                       <div className="flex shrink-0 items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => void handleQuickCopyCardImage(image)}
-                          className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-white/15 bg-white/8 px-2.5 py-1.5 text-xs font-medium text-slate-100 hover:bg-indigo-500/30"
-                        >
-                          {copiedCardId === image.id ? (
-                            <Check className="h-3.5 w-3.5 text-emerald-400" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" />
-                          )}
-                          <span>Copy ảnh</span>
-                        </button>
+                        {image.fileCategory === "image" && (
+                          <button
+                            type="button"
+                            onClick={() => void handleQuickCopyCardImage(image)}
+                            className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-white/15 bg-white/8 px-2.5 py-1.5 text-xs font-medium text-slate-100 hover:bg-indigo-500/30"
+                          >
+                            {copiedCardId === image.id ? (
+                              <Check className="h-3.5 w-3.5 text-emerald-400" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                            <span>Copy ảnh</span>
+                          </button>
+                        )}
                         <a
                           href={`/api/images/${image.id}/download`}
                           className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
@@ -1413,29 +1425,63 @@ export function FolderDetailClient({
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      if (selectMode) {
-                        e.stopPropagation();
-                        toggleSelectImage(image.id);
-                      } else {
-                        setActiveIndex(index);
-                      }
-                    }}
-                    className="block w-full bg-[#06080d] p-2 sm:p-5"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={buildThumbnailUrl(image.secureUrl, 1600)}
-                      alt={image.title}
-                      width={image.width}
-                      height={image.height}
-                      fetchPriority={index === 0 ? "high" : undefined}
-                      loading={index === 0 ? undefined : "lazy"}
-                      className="mx-auto max-h-[75dvh] w-auto max-w-full rounded-xl object-contain"
-                    />
-                  </button>
+                  {image.fileCategory === "image" ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        if (selectMode) {
+                          e.stopPropagation();
+                          toggleSelectImage(image.id);
+                        } else {
+                          setActiveIndex(index);
+                        }
+                      }}
+                      className="block w-full bg-[#06080d] p-2 sm:p-5"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={buildThumbnailUrl(image.secureUrl, 1600, "auto")}
+                        alt={image.title}
+                        width={image.width || 1200}
+                        height={image.height || 900}
+                        fetchPriority={index === 0 ? "high" : undefined}
+                        loading={index === 0 ? undefined : "lazy"}
+                        className="mx-auto max-h-[75dvh] w-auto max-w-full rounded-xl object-contain"
+                      />
+                    </button>
+                  ) : image.fileCategory === "video" ? (
+                    <div className="bg-[#06080d] p-2 sm:p-5">
+                      <video
+                        src={image.secureUrl}
+                        poster={buildVideoPosterUrl(image.secureUrl, 1200)}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="mx-auto max-h-[70dvh] w-full rounded-xl bg-black"
+                      />
+                    </div>
+                  ) : image.fileCategory === "audio" ? (
+                    <div className="bg-[#06080d] p-5">
+                      <audio src={image.secureUrl} controls className="w-full" />
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        if (selectMode) {
+                          e.stopPropagation();
+                          toggleSelectImage(image.id);
+                        } else {
+                          setActiveIndex(index);
+                        }
+                      }}
+                      className="flex h-48 w-full items-center justify-center bg-[#06080d] p-4"
+                    >
+                      <div className="h-36 w-56">
+                        <MediaPreviewTile item={image} />
+                      </div>
+                    </button>
+                  )}
                 </article>
               );
             })}
@@ -1515,43 +1561,47 @@ export function FolderDetailClient({
                   </button>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={exportingPdf}
-                      onClick={() => void handleExportAndSharePdf()}
-                      className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/20 px-2.5 py-1 font-semibold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-50"
-                    >
-                      {exportingPdf ? (
-                        <>
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          {pdfProgressText || "Đang tạo PDF..."}
-                        </>
-                      ) : (
-                        <>
-                          <FileText className="h-3.5 w-3.5" />
-                          Xuất & gửi PDF
-                        </>
-                      )}
-                    </button>
+                    {selectedPhotoOnly.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={exportingPdf}
+                        onClick={() => void handleExportAndSharePdf()}
+                        className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/20 px-2.5 py-1 font-semibold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-50"
+                      >
+                        {exportingPdf ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            {pdfProgressText || "Đang tạo PDF..."}
+                          </>
+                        ) : (
+                          <>
+                            <FileText className="h-3.5 w-3.5" />
+                            Xuất & gửi PDF
+                          </>
+                        )}
+                      </button>
+                    )}
 
-                    <button
-                      type="button"
-                      disabled={mergingSelected}
-                      onClick={() => void handleMergeAndSendSelected()}
-                      className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/15 px-2.5 py-1 font-semibold text-amber-200 transition hover:bg-amber-400/25 disabled:opacity-50"
-                    >
-                      {mergingSelected ? (
-                        <>
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          Đang ghép...
-                        </>
-                      ) : (
-                        <>
-                          <Layers className="h-3.5 w-3.5" />
-                          Ghép 1 ảnh
-                        </>
-                      )}
-                    </button>
+                    {selectedPhotoOnly.length >= 2 && (
+                      <button
+                        type="button"
+                        disabled={mergingSelected}
+                        onClick={() => void handleMergeAndSendSelected()}
+                        className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/15 px-2.5 py-1 font-semibold text-amber-200 transition hover:bg-amber-400/25 disabled:opacity-50"
+                      >
+                        {mergingSelected ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            Đang ghép...
+                          </>
+                        ) : (
+                          <>
+                            <Layers className="h-3.5 w-3.5" />
+                            Ghép 1 ảnh
+                          </>
+                        )}
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -1590,7 +1640,7 @@ export function FolderDetailClient({
                   )}
                 </button>
 
-                {selectedImages.length >= 1 && (
+                {selectedPhotoOnly.length >= 1 && (
                   <button
                     type="button"
                     disabled={copyingPhoto}
@@ -1603,7 +1653,7 @@ export function FolderDetailClient({
                       <Copy className="h-4 w-4" />
                     )}
                     <span>
-                      {selectedImages.length === 1
+                      {selectedPhotoOnly.length === 1
                         ? "Copy ảnh"
                         : "Copy ảnh ghép"}
                     </span>

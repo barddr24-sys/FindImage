@@ -11,9 +11,10 @@ import {
   Share2,
 } from "lucide-react";
 import { useState } from "react";
-import { buildThumbnailUrl, formatBytes } from "@/lib/imageUrls";
+import { formatBytes } from "@/lib/imageUrls";
 import { copyTextSafely } from "@/lib/clipboard";
 import type { FolderSummaryDTO } from "@/lib/types";
+import { MediaPreviewTile } from "./MediaPreviewTile";
 
 interface FolderCardProps {
   folder: FolderSummaryDTO;
@@ -77,31 +78,39 @@ export function FolderCard({
         <div className="absolute inset-x-0 top-[10%] bottom-0 rounded-xl sm:rounded-2xl rounded-tl-none bg-gradient-to-b from-[#e8ae24] to-[#c98b14]" />
 
         {secondPreview && (
-          <div className="absolute left-[10%] right-[10%] top-[10%] h-[56%] -rotate-2 overflow-hidden rounded-md sm:rounded-lg border border-white/30 bg-slate-900 shadow-sm transition-transform duration-200 group-hover:-translate-y-1">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={buildThumbnailUrl(secondPreview.secureUrl, 280, "eco")}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              draggable={false}
+          <div className="absolute left-[10%] right-[10%] top-[10%] flex h-[56%] -rotate-2 items-center justify-center overflow-hidden rounded-md sm:rounded-lg border border-white/30 bg-slate-900 shadow-sm transition-transform duration-200 group-hover:-translate-y-1">
+            <MediaPreviewTile
+              compact
+              item={{
+                title: secondPreview.title,
+                secureUrl: secondPreview.secureUrl,
+                width: secondPreview.width,
+                height: secondPreview.height,
+                format: secondPreview.format || "",
+                fileCategory: secondPreview.fileCategory || "image",
+                resourceType: secondPreview.resourceType || "image",
+                duration: 0,
+              }}
               className="h-full w-full object-cover opacity-85"
             />
           </div>
         )}
 
         {firstPreview ? (
-          <div className="absolute left-[6%] right-[6%] top-[14%] h-[66%] overflow-hidden rounded-md sm:rounded-lg border border-white/40 bg-white shadow-md transition-transform duration-200 group-hover:-translate-y-1.5">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={buildThumbnailUrl(firstPreview.secureUrl, 340, "good")}
-              alt={firstPreview.title}
-              width={firstPreview.width}
-              height={firstPreview.height}
-              fetchPriority={priority ? "high" : undefined}
-              loading={priority ? undefined : "lazy"}
-              decoding="async"
-              draggable={false}
+          <div className="absolute left-[6%] right-[6%] top-[14%] flex h-[66%] items-center justify-center overflow-hidden rounded-md sm:rounded-lg border border-white/40 bg-slate-950 shadow-md transition-transform duration-200 group-hover:-translate-y-1.5">
+            <MediaPreviewTile
+              compact
+              priority={priority}
+              item={{
+                title: firstPreview.title,
+                secureUrl: firstPreview.secureUrl,
+                width: firstPreview.width,
+                height: firstPreview.height,
+                format: firstPreview.format || "",
+                fileCategory: firstPreview.fileCategory || "image",
+                resourceType: firstPreview.resourceType || "image",
+                duration: 0,
+              }}
               className="h-full w-full object-cover"
             />
           </div>
@@ -115,7 +124,7 @@ export function FolderCard({
           <div className="absolute left-0 right-0 top-0 h-2.5 rounded-t-xl sm:rounded-t-2xl bg-gradient-to-b from-white/30 to-transparent" />
           <div className="absolute -top-2 right-0 h-3 w-[54%] rounded-tl-lg rounded-tr-lg sm:rounded-tl-xl sm:rounded-tr-xl bg-[#ffd45c]" />
           <div className="flex h-full items-end justify-between px-2.5 pb-1.5 sm:px-3 sm:pb-2 text-[10px] sm:text-[11px] font-semibold text-amber-950/80">
-            <span>{folder.imageCount} ảnh</span>
+            <span>{folder.imageCount} tệp</span>
             <span className="truncate ml-1">
               {formatBytes(folder.totalBytes)}
             </span>

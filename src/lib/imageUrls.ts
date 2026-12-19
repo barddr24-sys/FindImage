@@ -5,13 +5,18 @@
  * - Downloads use the 100% ORIGINAL file with fl_attachment (no compression or resize)
  */
 
-const UPLOAD_SEGMENT = "/image/upload/";
+const IMAGE_UPLOAD_SEGMENT = "/image/upload/";
+const VIDEO_UPLOAD_SEGMENT = "/video/upload/";
 
-function injectTransform(secureUrl: string, transform: string): string {
-  const idx = secureUrl.indexOf(UPLOAD_SEGMENT);
+function injectTransform(
+  secureUrl: string,
+  transform: string,
+  segment = IMAGE_UPLOAD_SEGMENT
+): string {
+  const idx = secureUrl.indexOf(segment);
   if (idx === -1) return secureUrl;
-  const prefix = secureUrl.slice(0, idx + UPLOAD_SEGMENT.length);
-  const rest = secureUrl.slice(idx + UPLOAD_SEGMENT.length);
+  const prefix = secureUrl.slice(0, idx + segment.length);
+  const rest = secureUrl.slice(idx + segment.length);
   return `${prefix}${transform}/${rest}`;
 }
 
@@ -21,7 +26,24 @@ export function buildThumbnailUrl(
   quality: "good" | "eco" | "auto" = "good"
 ): string {
   const qParam = quality === "auto" ? "q_auto" : `q_auto:${quality}`;
-  return injectTransform(secureUrl, `f_auto,${qParam},w_${width},c_limit`);
+  return injectTransform(
+    secureUrl,
+    `f_auto,${qParam},w_${width},c_limit`,
+    IMAGE_UPLOAD_SEGMENT
+  );
+}
+
+/**
+ * Generates an automatic JPG video poster thumbnail directly from a Cloudinary video URL.
+ */
+export function buildVideoPosterUrl(secureUrl: string, width = 640): string {
+  if (!secureUrl.includes(VIDEO_UPLOAD_SEGMENT)) return secureUrl;
+  const withTransform = injectTransform(
+    secureUrl,
+    `so_auto,f_jpg,q_auto:good,w_${width},c_limit`,
+    VIDEO_UPLOAD_SEGMENT
+  );
+  return withTransform.replace(/\.[a-zA-Z0-9]+(\?.*)?$/, ".jpg$1");
 }
 
 export function buildResponsiveSrcSet(secureUrl: string): string {
@@ -31,11 +53,17 @@ export function buildResponsiveSrcSet(secureUrl: string): string {
 }
 
 export function buildOgImageUrl(secureUrl: string): string {
-  return injectTransform(secureUrl, "f_auto,q_auto,w_1200,h_630,c_fill,g_auto");
+  if (secureUrl.includes(VIDEO_UPLOAD_SEGMENT)) {
+    return buildVideoPosterUrl(secureUrl, 1200);
+  }
+  return injectTransform(
+    secureUrl,
+    "f_auto,q_auto,w_1200,h_630,c_fill,g_auto",
+    IMAGE_UPLOAD_SEGMENT
+  );
 }
 
 export function sanitizeDownloadFilename(name: string): string {
-  // Cloudinary fl_attachment expects URL-safe ASCII filename without extension
   const base = name
     .replace(/\.[^/.]+$/, "")
     .normalize("NFD")
@@ -43,16 +71,22 @@ export function sanitizeDownloadFilename(name: string): string {
     .replace(/[^a-zA-Z0-9_-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 64);
-  return base || "findimage-original";
+  return base || "findimage-file";
 }
 
 export function buildOriginalDownloadUrl(
   secureUrl: string,
-  filename?: string
+  filename?: string,
+  resourceType: "image" | "video" | "raw" = "image"
 ): string {
+  if (resourceType === "raw") {
+    return secureUrl;
+  }
   const safeName = filename ? sanitizeDownloadFilename(filename) : "";
   const flag = safeName ? `fl_attachment:${safeName}` : "fl_attachment";
-  return injectTransform(secureUrl, flag);
+  const segment =
+    resourceType === "video" ? VIDEO_UPLOAD_SEGMENT : IMAGE_UPLOAD_SEGMENT;
+  return injectTransform(secureUrl, flag, segment);
 }
 
 export function formatBytes(bytes: number): string {

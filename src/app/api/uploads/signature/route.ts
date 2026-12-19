@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSignedUploadParams } from "@/lib/cloudinary";
 import { verifyWriteAccess } from "@/lib/auth";
+import type { CloudinaryResourceType } from "@/lib/fileTypes";
 
 export const dynamic = "force-dynamic";
 
@@ -13,12 +14,21 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  let resourceType: CloudinaryResourceType = "image";
   try {
-    const signed = createSignedUploadParams();
-    return NextResponse.json({
-      ...signed,
-      maxFileBytes: 10 * 1024 * 1024, // 10 MB Cloudinary Free limit
-    });
+    const body = (await request.json().catch(() => ({}))) as {
+      resourceType?: string;
+    };
+    if (body?.resourceType === "video" || body?.resourceType === "raw") {
+      resourceType = body.resourceType;
+    }
+  } catch {
+    // Default to image if empty body
+  }
+
+  try {
+    const signed = createSignedUploadParams({ resourceType });
+    return NextResponse.json(signed);
   } catch (err: unknown) {
     const message =
       err instanceof Error
@@ -30,4 +40,3 @@ export async function POST(request: NextRequest) {
     );
   }
 }
-

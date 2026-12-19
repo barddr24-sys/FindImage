@@ -14,8 +14,32 @@ function mimeFromFormat(format: string, fallbackType?: string): string {
   if (f === "webp") return "image/webp";
   if (f === "gif") return "image/gif";
   if (f === "avif") return "image/avif";
-  if (fallbackType && fallbackType.startsWith("image/")) return fallbackType;
-  return "image/jpeg";
+  if (f === "svg") return "image/svg+xml";
+  if (f === "pdf") return "application/pdf";
+  if (f === "mp4" || f === "m4v") return "video/mp4";
+  if (f === "mov") return "video/quicktime";
+  if (f === "webm") return "video/webm";
+  if (f === "mp3") return "audio/mpeg";
+  if (f === "wav") return "audio/wav";
+  if (f === "m4a") return "audio/mp4";
+  if (f === "ogg") return "audio/ogg";
+  if (f === "doc") return "application/msword";
+  if (f === "docx")
+    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  if (f === "xls") return "application/vnd.ms-excel";
+  if (f === "xlsx")
+    return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  if (f === "ppt") return "application/vnd.ms-powerpoint";
+  if (f === "pptx")
+    return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+  if (f === "txt" || f === "md") return "text/plain";
+  if (f === "csv") return "text/csv";
+  if (f === "json") return "application/json";
+  if (f === "zip") return "application/zip";
+  if (f === "rar") return "application/vnd.rar";
+  if (f === "7z") return "application/x-7z-compressed";
+  if (fallbackType) return fallbackType;
+  return "application/octet-stream";
 }
 
 function sanitizeAsciiBase(raw: string): string {

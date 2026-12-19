@@ -66,13 +66,13 @@ const ImageAssetSchema = new Schema(
     },
     width: {
       type: Number,
-      required: true,
-      min: 1,
+      default: 0,
+      min: 0,
     },
     height: {
       type: Number,
-      required: true,
-      min: 1,
+      default: 0,
+      min: 0,
     },
     bytes: {
       type: Number,
@@ -82,7 +82,26 @@ const ImageAssetSchema = new Schema(
     resourceType: {
       type: String,
       default: "image",
+      enum: ["image", "video", "raw"],
       trim: true,
+      index: true,
+    },
+    fileCategory: {
+      type: String,
+      default: "image",
+      enum: ["image", "video", "audio", "pdf", "document", "archive", "other"],
+      trim: true,
+      index: true,
+    },
+    mimeType: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    duration: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
     viewCount: {
       type: Number,

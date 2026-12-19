@@ -10,6 +10,11 @@ import {
   ensureFolderByName,
   getNextSortOrderForFolder,
 } from "@/lib/folders.service";
+import {
+  classifyFileMeta,
+  type CloudinaryResourceType,
+  type FileCategory,
+} from "@/lib/fileTypes";
 import { invalidateCache } from "@/lib/redis";
 import { serializeImage } from "@/lib/types";
 
@@ -17,7 +22,12 @@ export const dynamic = "force-dynamic";
 
 const createImageSchema = z.object({
   publicId: z.string().trim().min(1, "Thiếu publicId từ Cloudinary").max(300),
-  title: z.string().trim().min(1, "Vui lòng nhập tiêu đề ảnh").max(160),
+  resourceType: z.enum(["image", "video", "raw"]).optional().default("image"),
+  fileCategory: z
+    .enum(["image", "video", "audio", "pdf", "document", "archive", "other"])
+    .optional(),
+  mimeType: z.string().trim().max(150).optional().default(""),
+  title: z.string().trim().min(1, "Vui lòng nhập tên tệp").max(160),
   description: z.string().trim().max(1000).optional().default(""),
   album: z.string().trim().max(120).optional().default("Chung"),
   sortOrder: z.number().int().min(0).optional(),
@@ -44,10 +54,13 @@ export async function GET(request: NextRequest) {
         ? sortParam
         : "newest";
 
+    const categoryParam = searchParams.get("category") || undefined;
+
     const data = await queryGallery({
       q: searchParams.get("q") || undefined,
       album: searchParams.get("album") || undefined,
       tag: searchParams.get("tag") || undefined,
+      category: categoryParam as FileCategory | "all" | undefined,
       sort,
       page: Number(searchParams.get("page") || 1),
       limit: Number(searchParams.get("limit") || 24),
@@ -62,7 +75,7 @@ export async function GET(request: NextRequest) {
         message:
           err instanceof Error
             ? err.message
-            : "Không thể tải danh sách ảnh từ MongoDB.",
+            : "Không thể tải danh sách tệp từ MongoDB.",
       },
       { status: 503 }
     );
@@ -101,8 +114,13 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const resourceType: CloudinaryResourceType = parsed.data.resourceType;
+
     // 1. Authoritatively verify the asset on Cloudinary before saving to MongoDB
-    const verified = await verifyCloudinaryAsset(parsed.data.publicId);
+    const verified = await verifyCloudinaryAsset(
+      parsed.data.publicId,
+      resourceType
+    );
 
     // 2. Persist in MongoDB (idempotent on duplicate publicId)
     await connectToDatabase();
@@ -125,7 +143,9 @@ export async function POST(request: NextRequest) {
 
     const tags = normalizeTags(parsed.data.tags);
     const fallbackFilename =
-      verified.publicId.split("/").pop() || `image.${verified.format}`;
+      verified.publicId.split("/").pop() || `file.${verified.format}`;
+    const originalFilename = parsed.data.originalFilename || fallbackFilename;
+    const classified = classifyFileMeta(originalFilename, parsed.data.mimeType);
 
     const created = await ImageAssetModel.create({
       publicId: verified.publicId,
@@ -136,13 +156,16 @@ export async function POST(request: NextRequest) {
       folderId: folder._id,
       sortOrder: nextOrder,
       tags,
-      originalFilename: parsed.data.originalFilename || fallbackFilename,
+      originalFilename,
       secureUrl: verified.secureUrl,
-      format: verified.format,
+      format: verified.format || classified.format,
       width: verified.width,
       height: verified.height,
       bytes: verified.bytes,
+      duration: verified.duration,
       resourceType: verified.resourceType,
+      fileCategory: parsed.data.fileCategory || classified.fileCategory,
+      mimeType: parsed.data.mimeType || "",
     });
 
     await FolderModel.updateOne(

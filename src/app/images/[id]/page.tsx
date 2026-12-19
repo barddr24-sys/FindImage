@@ -22,10 +22,13 @@ import {
 import {
   buildOgImageUrl,
   buildThumbnailUrl,
+  buildVideoPosterUrl,
   formatBytes,
 } from "@/lib/imageUrls";
+import { formatDuration, getFileCategoryLabel } from "@/lib/fileTypes";
 import { getSiteUrl } from "@/lib/site";
 import { ShareActions } from "@/components/ShareActions";
+import { FileCategoryBadgeIcon } from "@/components/MediaPreviewTile";
 
 export const dynamic = "force-dynamic";
 
@@ -45,10 +48,16 @@ export async function generateMetadata({
 
   const siteUrl = getSiteUrl();
   const canonicalUrl = `${siteUrl}/images/${image.id}`;
-  const ogImage = buildOgImageUrl(image.secureUrl);
+  const hasVisualPreview =
+    image.fileCategory === "image" || image.fileCategory === "video";
+  const ogImage = hasVisualPreview
+    ? buildOgImageUrl(image.secureUrl)
+    : undefined;
   const description =
     image.description ||
-    `Xem và tải ảnh gốc "${image.title}" (${image.width}×${image.height}, ${formatBytes(image.bytes)}) từ FindImage.`;
+    `Xem và tải tệp gốc "${image.title}" (${getFileCategoryLabel(
+      image.fileCategory
+    )}, ${formatBytes(image.bytes)}) từ FindImage.`;
 
   return {
     title: image.title,
@@ -62,26 +71,22 @@ export async function generateMetadata({
       title: image.title,
       description,
       siteName: "FindImage",
-      images: [
-        {
-          url: ogImage,
-          width: 1200,
-          height: 630,
-          alt: image.title,
-        },
-        {
-          url: image.secureUrl,
-          width: image.width,
-          height: image.height,
-          alt: image.title,
-        },
-      ],
+      images: ogImage
+        ? [
+            {
+              url: ogImage,
+              width: 1200,
+              height: 630,
+              alt: image.title,
+            },
+          ]
+        : undefined,
     },
     twitter: {
-      card: "summary_large_image",
+      card: ogImage ? "summary_large_image" : "summary",
       title: image.title,
       description,
-      images: [ogImage],
+      images: ogImage ? [ogImage] : undefined,
     },
   };
 }
@@ -140,22 +145,71 @@ export default async function ImageDetailPage({
 
       <main className="mx-auto max-w-6xl px-3.5 py-5 sm:px-6 sm:py-8">
         <div className="grid grid-cols-1 gap-6 lg:gap-8 lg:grid-cols-[1fr_24rem]">
-          {/* Image showcase */}
-          <div className="relative flex items-center justify-center overflow-hidden rounded-2xl sm:rounded-3xl border border-white/10 bg-[#05070b] p-3 sm:p-6">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={buildThumbnailUrl(image.secureUrl, 1600)}
-              alt={image.title}
-              width={image.width}
-              height={image.height}
-              fetchPriority="high"
-              className="max-h-[68dvh] sm:max-h-[78dvh] w-auto max-w-full rounded-xl sm:rounded-2xl object-contain shadow-2xl"
-            />
+          {/* Media showcase (Image / Video / Audio / PDF / Document) */}
+          <div className="relative flex min-h-[340px] items-center justify-center overflow-hidden rounded-2xl sm:rounded-3xl border border-white/10 bg-[#05070b] p-3 sm:p-6">
+            {image.fileCategory === "image" ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={buildThumbnailUrl(image.secureUrl, 1600, "auto")}
+                alt={image.title}
+                width={image.width || 1200}
+                height={image.height || 900}
+                fetchPriority="high"
+                className="max-h-[68dvh] sm:max-h-[78dvh] w-auto max-w-full rounded-xl sm:rounded-2xl object-contain shadow-2xl"
+              />
+            ) : image.fileCategory === "video" ? (
+              <video
+                src={image.secureUrl}
+                poster={buildVideoPosterUrl(image.secureUrl, 1200)}
+                controls
+                playsInline
+                preload="metadata"
+                className="max-h-[68dvh] sm:max-h-[78dvh] w-full rounded-xl bg-black shadow-2xl"
+              />
+            ) : image.fileCategory === "audio" ? (
+              <div className="flex w-full max-w-md flex-col items-center gap-5 rounded-3xl border border-violet-400/25 bg-gradient-to-br from-violet-500/15 via-slate-900 to-slate-950 p-8 text-center">
+                <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-violet-500/20">
+                  <FileCategoryBadgeIcon
+                    category="audio"
+                    format={image.format}
+                    className="h-10 w-10"
+                  />
+                </div>
+                <p className="text-base font-semibold text-white">
+                  {image.originalFilename || image.title}
+                </p>
+                <audio src={image.secureUrl} controls className="w-full" />
+              </div>
+            ) : image.fileCategory === "pdf" ? (
+              <iframe
+                src={image.secureUrl}
+                title={image.title}
+                className="h-[72dvh] w-full rounded-xl border border-white/10 bg-white"
+              />
+            ) : (
+              <div className="flex w-full max-w-md flex-col items-center gap-4 p-8 text-center">
+                <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-white/[0.06]">
+                  <FileCategoryBadgeIcon
+                    category={image.fileCategory}
+                    format={image.format}
+                    className="h-11 w-11"
+                  />
+                </div>
+                <p className="break-words text-base font-semibold text-white">
+                  {image.originalFilename || image.title}
+                </p>
+                <p className="text-xs text-slate-400">
+                  {getFileCategoryLabel(image.fileCategory)} •{" "}
+                  {image.format.toUpperCase()} • {formatBytes(image.bytes)}
+                </p>
+              </div>
+            )}
+
             <a
               href={image.secureUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/75 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur-md transition hover:bg-black"
+              className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/75 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-black"
             >
               <Maximize2 className="h-3.5 w-3.5" />
               Mở file gốc
@@ -172,9 +226,15 @@ export default async function ImageDetailPage({
                     {image.album}
                   </span>
                   <span className="uppercase">{image.format}</span>
-                  <span>
-                    {image.width} × {image.height} px
-                  </span>
+                  {image.width > 0 && image.height > 0 ? (
+                    <span>
+                      {image.width} × {image.height} px
+                    </span>
+                  ) : image.duration > 0 ? (
+                    <span>{formatDuration(image.duration)}</span>
+                  ) : (
+                    <span>{getFileCategoryLabel(image.fileCategory)}</span>
+                  )}
                 </div>
 
                 <h1 className="mt-2.5 text-2xl font-bold text-white">

@@ -144,8 +144,12 @@ export function ShareActions({
 
   return (
     <div className="space-y-3">
-      {/* Direct real-photo sending (like picking from device gallery) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+      {/* Direct real-file sending (works for images, PDFs, videos, docs...) */}
+      <div
+        className={`grid grid-cols-1 ${
+          image.fileCategory === "image" ? "sm:grid-cols-2" : ""
+        } gap-2`}
+      >
         <button
           type="button"
           disabled={sharingFile}
@@ -157,24 +161,30 @@ export function ShareActions({
           ) : (
             <Smartphone className="h-4 w-4" />
           )}
-          {sharingFile ? "Đang lấy ảnh..." : "Gửi file ảnh (Zalo / App)"}
+          {sharingFile
+            ? "Đang lấy tệp..."
+            : image.fileCategory === "image"
+            ? "Gửi file ảnh (Zalo / App)"
+            : "Gửi tệp trực tiếp (Zalo / App)"}
         </button>
 
-        <button
-          type="button"
-          disabled={copyingPixels}
-          onClick={() => void handleCopyActualImage()}
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-indigo-400/35 bg-indigo-500/15 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-indigo-100 transition hover:bg-indigo-500/25 disabled:opacity-60"
-        >
-          {copyingPixels ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : copiedType === "pixels" ? (
-            <Check className="h-4 w-4 text-emerald-400" />
-          ) : (
-            <ImageIcon className="h-4 w-4 text-indigo-300" />
-          )}
-          {copiedType === "pixels" ? "Đã copy ảnh!" : "Copy ảnh (dán Zalo)"}
-        </button>
+        {image.fileCategory === "image" && (
+          <button
+            type="button"
+            disabled={copyingPixels}
+            onClick={() => void handleCopyActualImage()}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-indigo-400/35 bg-indigo-500/15 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-indigo-100 transition hover:bg-indigo-500/25 disabled:opacity-60"
+          >
+            {copyingPixels ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : copiedType === "pixels" ? (
+              <Check className="h-4 w-4 text-emerald-400" />
+            ) : (
+              <ImageIcon className="h-4 w-4 text-indigo-300" />
+            )}
+            {copiedType === "pixels" ? "Đã copy ảnh!" : "Copy ảnh (dán Zalo)"}
+          </button>
+        )}
       </div>
 
       {/* Link copy options */}

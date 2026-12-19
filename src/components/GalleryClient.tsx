@@ -33,11 +33,8 @@ import {
   Tag,
   X,
 } from "lucide-react";
-import {
-  buildResponsiveSrcSet,
-  buildThumbnailUrl,
-  formatBytes,
-} from "@/lib/imageUrls";
+import { formatBytes } from "@/lib/imageUrls";
+import type { FileCategory } from "@/lib/fileTypes";
 import { copyTextSafely } from "@/lib/clipboard";
 import {
   copyActualImageToClipboard,
@@ -57,6 +54,7 @@ import type {
 import { FolderCard } from "./FolderCard";
 import { UploadDialog } from "./UploadDialog";
 import { ImageDetailDialog } from "./ImageDetailDialog";
+import { MediaPreviewTile } from "./MediaPreviewTile";
 
 interface GalleryClientProps {
   initialData: GalleryResponseDTO | null;
@@ -90,6 +88,9 @@ export function GalleryClient({
 
   const [searchInput, setSearchInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState<
+    FileCategory | "all"
+  >("all");
   const [selectedTag, setSelectedTag] = useState("");
   const [sort, setSort] = useState<"order" | "newest" | "downloads" | "views">(
     "order"
@@ -162,11 +163,13 @@ export function GalleryClient({
     async (opts?: {
       q?: string;
       tag?: string;
+      category?: FileCategory | "all";
       sort?: "order" | "newest" | "downloads" | "views";
       page?: number;
     }) => {
       const q = opts?.q ?? debouncedQuery;
       const tag = opts?.tag ?? selectedTag;
+      const category = opts?.category ?? selectedCategory;
       const sortBy = opts?.sort ?? sort;
       const targetPage = opts?.page ?? page;
 
@@ -177,6 +180,7 @@ export function GalleryClient({
         const params = new URLSearchParams();
         if (q) params.set("q", q);
         if (tag) params.set("tag", tag);
+        if (category && category !== "all") params.set("category", category);
         params.set("sort", sortBy);
         params.set("page", String(targetPage));
         params.set("limit", "24");
@@ -204,7 +208,7 @@ export function GalleryClient({
         setLoading(false);
       }
     },
-    [debouncedQuery, selectedTag, sort, page]
+    [debouncedQuery, selectedTag, selectedCategory, sort, page]
   );
 
   const [hasInteracted, setHasInteracted] = useState(false);
@@ -214,6 +218,7 @@ export function GalleryClient({
       initialData &&
       !debouncedQuery &&
       !selectedTag &&
+      selectedCategory === "all" &&
       sort === "order" &&
       page === 1
     ) {
@@ -222,7 +227,7 @@ export function GalleryClient({
     setHasInteracted(true);
     void fetchGallery();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedQuery, selectedTag, sort, page]);
+  }, [debouncedQuery, selectedTag, selectedCategory, sort, page]);
 
   async function handleQuickShareFolder(folder: FolderSummaryDTO) {
     const shareUrl = `${window.location.origin}/folders/${folder.slug}`;
@@ -899,6 +904,38 @@ export function GalleryClient({
             </div>
           </div>
 
+          {viewMode === "all" && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {(
+                [
+                  { id: "all", label: "Tất cả" },
+                  { id: "image", label: "Ảnh" },
+                  { id: "video", label: "Video" },
+                  { id: "pdf", label: "PDF" },
+                  { id: "document", label: "Tài liệu" },
+                  { id: "audio", label: "Âm thanh" },
+                  { id: "archive", label: "Tệp nén" },
+                ] as const
+              ).map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory(cat.id);
+                    setPage(1);
+                  }}
+                  className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-medium transition ${
+                    selectedCategory === cat.id
+                      ? "bg-amber-400 text-slate-950 font-semibold"
+                      : "border border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10"
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           {viewMode === "all" && topTags.length > 0 && (
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               <span className="mr-1 inline-flex shrink-0 items-center gap-1 text-[11px] text-slate-500">
@@ -1158,18 +1195,10 @@ export function GalleryClient({
                         }}
                         className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-[#0a0c12] p-1.5 sm:p-2 focus:outline-none"
                       >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={buildThumbnailUrl(image.secureUrl, 600, "good")}
-                          srcSet={buildResponsiveSrcSet(image.secureUrl)}
-                          sizes="(max-width: 640px) 48vw, (max-width: 1024px) 32vw, 24vw"
-                          alt={image.title}
-                          width={image.width}
-                          height={image.height}
-                          fetchPriority={isHighPriority ? "high" : undefined}
-                          loading={isHighPriority ? undefined : "lazy"}
-                          decoding="async"
-                          className="max-h-full max-w-full rounded-lg object-contain transition-transform duration-200 group-hover:scale-[1.02]"
+                        <MediaPreviewTile
+                          item={image}
+                          priority={isHighPriority}
+                          className="group-hover:scale-[1.02]"
                         />
                       </button>
 
@@ -1186,22 +1215,24 @@ export function GalleryClient({
                         </span>
                       ) : (
                         <div className="absolute right-2 top-2 flex items-center gap-1.5 opacity-100 sm:opacity-0 transition-opacity group-hover:opacity-100">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleQuickCopyCardFromGallery(image);
-                            }}
-                            title="Sao chép ảnh (dán Ctrl+V vào Zalo)"
-                            aria-label={`Sao chép ảnh ${image.title}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/80 text-white hover:bg-indigo-500"
-                          >
-                            {copiedCardId === image.id ? (
-                              <Check className="h-3.5 w-3.5 text-emerald-400" />
-                            ) : (
-                              <Copy className="h-3.5 w-3.5" />
-                            )}
-                          </button>
+                          {image.fileCategory === "image" && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleQuickCopyCardFromGallery(image);
+                              }}
+                              title="Sao chép ảnh (dán Ctrl+V vào Zalo)"
+                              aria-label={`Sao chép ảnh ${image.title}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-black/80 text-white hover:bg-indigo-500"
+                            >
+                              {copiedCardId === image.id ? (
+                                <Check className="h-3.5 w-3.5 text-emerald-400" />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={(e) => {

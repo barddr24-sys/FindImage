@@ -20,9 +20,15 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { buildThumbnailUrl, formatBytes } from "@/lib/imageUrls";
+import {
+  buildThumbnailUrl,
+  buildVideoPosterUrl,
+  formatBytes,
+} from "@/lib/imageUrls";
+import { formatDuration, getFileCategoryLabel } from "@/lib/fileTypes";
 import type { ImageDTO } from "@/lib/types";
 import { ShareActions } from "./ShareActions";
+import { FileCategoryBadgeIcon } from "./MediaPreviewTile";
 
 interface ImageDetailDialogProps {
   image: ImageDTO | null;
@@ -282,14 +288,86 @@ export function ImageDetailDialog({
               </button>
             )}
 
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={buildThumbnailUrl(image.secureUrl, 1600)}
-              alt={image.title}
-              width={image.width}
-              height={image.height}
-              className="max-h-[52dvh] lg:max-h-[84dvh] w-auto max-w-full rounded-xl sm:rounded-2xl object-contain shadow-2xl select-none"
-            />
+            {image.fileCategory === "image" ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={buildThumbnailUrl(image.secureUrl, 1600, "auto")}
+                alt={image.title}
+                width={image.width || 1200}
+                height={image.height || 900}
+                className="max-h-[52dvh] lg:max-h-[84dvh] w-auto max-w-full rounded-xl sm:rounded-2xl object-contain shadow-2xl select-none"
+              />
+            ) : image.fileCategory === "video" ? (
+              <video
+                key={image.id}
+                src={image.secureUrl}
+                poster={buildVideoPosterUrl(image.secureUrl, 1200)}
+                controls
+                playsInline
+                preload="metadata"
+                className="max-h-[54dvh] lg:max-h-[82dvh] w-full max-w-full rounded-xl sm:rounded-2xl bg-black shadow-2xl"
+              />
+            ) : image.fileCategory === "audio" ? (
+              <div className="flex w-full max-w-md flex-col items-center gap-5 rounded-3xl border border-violet-400/25 bg-gradient-to-br from-violet-500/15 via-slate-900 to-slate-950 p-8 text-center shadow-2xl">
+                <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-violet-500/20">
+                  <FileCategoryBadgeIcon
+                    category="audio"
+                    format={image.format}
+                    className="h-10 w-10"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-base font-semibold text-white">
+                    {image.originalFilename || image.title}
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    {image.format.toUpperCase()} • {formatBytes(image.bytes)}
+                    {image.duration > 0
+                      ? ` • ${formatDuration(image.duration)}`
+                      : ""}
+                  </p>
+                </div>
+                <audio
+                  key={image.id}
+                  src={image.secureUrl}
+                  controls
+                  className="w-full"
+                />
+              </div>
+            ) : image.fileCategory === "pdf" ? (
+              <iframe
+                key={image.id}
+                src={image.secureUrl}
+                title={image.title}
+                className="h-[54dvh] lg:h-[82dvh] w-full rounded-xl sm:rounded-2xl border border-white/10 bg-white"
+              />
+            ) : (
+              <div className="flex w-full max-w-md flex-col items-center gap-4 rounded-3xl border border-white/10 bg-white/[0.03] p-8 text-center shadow-2xl">
+                <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-white/[0.06]">
+                  <FileCategoryBadgeIcon
+                    category={image.fileCategory}
+                    format={image.format}
+                    className="h-11 w-11"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <p className="break-words text-base font-semibold text-white">
+                    {image.originalFilename || image.title}
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    {getFileCategoryLabel(image.fileCategory)} •{" "}
+                    {image.format.toUpperCase()} • {formatBytes(image.bytes)}
+                  </p>
+                </div>
+                <a
+                  href={`/api/images/${image.id}/download`}
+                  className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-2xl bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
+                >
+                  <Download className="h-4 w-4" />
+                  Tải tệp gốc về máy
+                </a>
+              </div>
+            )}
 
             {onNext && (
               <button
@@ -333,9 +411,15 @@ export function ImageDetailDialog({
                     {image.album}
                   </span>
                   <span className="uppercase">{image.format}</span>
-                  <span>
-                    {image.width} × {image.height}
-                  </span>
+                  {image.width > 0 && image.height > 0 ? (
+                    <span>
+                      {image.width} × {image.height}
+                    </span>
+                  ) : image.duration > 0 ? (
+                    <span>{formatDuration(image.duration)}</span>
+                  ) : (
+                    <span>{getFileCategoryLabel(image.fileCategory)}</span>
+                  )}
                 </div>
               </div>
 
@@ -363,7 +447,7 @@ export function ImageDetailDialog({
                   className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-emerald-950/40 transition hover:bg-emerald-400"
                 >
                   <Download className="h-4 w-4" />
-                  Tải ảnh gốc về máy ({formatBytes(image.bytes)})
+                  Tải tệp gốc về máy ({formatBytes(image.bytes)})
                 </a>
 
                 <Link

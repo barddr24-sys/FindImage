@@ -139,7 +139,11 @@ export async function DELETE(
     }).lean<ImageAssetDoc[]>();
 
     for (const img of childImages) {
-      await deleteCloudinaryAsset(img.publicId);
+      const resourceType =
+        img.resourceType === "video" || img.resourceType === "raw"
+          ? img.resourceType
+          : "image";
+      await deleteCloudinaryAsset(img.publicId, resourceType);
     }
 
     await ImageAssetModel.deleteMany({ folderId: folder._id });

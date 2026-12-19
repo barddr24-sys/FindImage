@@ -157,6 +157,9 @@ export async function listFolderSummaries(search?: string): Promise<FolderSummar
       secureUrl: string;
       width: number;
       height: number;
+      fileCategory?: string;
+      resourceType?: string;
+      format?: string;
     }>;
   }>([
     { $match: { folderId: { $in: folderIds } } },
@@ -174,6 +177,9 @@ export async function listFolderSummaries(search?: string): Promise<FolderSummar
             secureUrl: "$secureUrl",
             width: "$width",
             height: "$height",
+            fileCategory: "$fileCategory",
+            resourceType: "$resourceType",
+            format: "$format",
           },
         },
       },
@@ -207,8 +213,18 @@ export async function listFolderSummaries(search?: string): Promise<FolderSummar
         id: p._id.toString(),
         title: p.title,
         secureUrl: p.secureUrl,
-        width: p.width,
-        height: p.height,
+        width: p.width ?? 0,
+        height: p.height ?? 0,
+        fileCategory: (p.fileCategory || "image") as
+          | "image"
+          | "video"
+          | "audio"
+          | "pdf"
+          | "document"
+          | "archive"
+          | "other",
+        resourceType: (p.resourceType || "image") as "image" | "video" | "raw",
+        format: p.format || "",
       })),
       createdAt:
         folder.createdAt instanceof Date
@@ -283,6 +299,9 @@ export async function getFolderBySlugOrId(
         secureUrl: img.secureUrl,
         width: img.width,
         height: img.height,
+        fileCategory: img.fileCategory,
+        resourceType: img.resourceType,
+        format: img.format,
       })),
       createdAt:
         folder.createdAt instanceof Date

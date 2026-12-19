@@ -29,15 +29,19 @@ export async function generateMetadata({
   const { folder, images } = detail;
   const siteUrl = getSiteUrl();
   const canonicalUrl = `${siteUrl}/folders/${folder.slug}`;
-  const firstImage = images[0];
-  const ogImage = firstImage ? buildOgImageUrl(firstImage.secureUrl) : undefined;
+  const firstVisual = images.find(
+    (img) => img.fileCategory === "image" || img.fileCategory === "video"
+  );
+  const ogImage = firstVisual
+    ? buildOgImageUrl(firstVisual.secureUrl)
+    : undefined;
 
   const description =
     folder.description ||
-    `Thư mục "${folder.name}" gồm ${folder.imageCount} ảnh gốc (${formatBytes(folder.totalBytes)}) đã được sắp xếp sẵn thứ tự — xem và tải ảnh gốc trên FindImage.`;
+    `Thư mục "${folder.name}" gồm ${folder.imageCount} tệp gốc (${formatBytes(folder.totalBytes)}) đã được sắp xếp sẵn thứ tự — xem và tải tệp gốc trên FindImage.`;
 
   return {
-    title: `${folder.name} (${folder.imageCount} ảnh)`,
+    title: `${folder.name} (${folder.imageCount} tệp)`,
     description,
     alternates: {
       canonical: canonicalUrl,
@@ -47,7 +51,7 @@ export async function generateMetadata({
       locale: "vi_VN",
       url: canonicalUrl,
       siteName: "FindImage",
-      title: `${folder.name} (${folder.imageCount} ảnh)`,
+      title: `${folder.name} (${folder.imageCount} tệp)`,
       description,
       images: ogImage
         ? [
@@ -57,18 +61,12 @@ export async function generateMetadata({
               height: 630,
               alt: folder.name,
             },
-            {
-              url: firstImage.secureUrl,
-              width: firstImage.width,
-              height: firstImage.height,
-              alt: firstImage.title,
-            },
           ]
         : undefined,
     },
     twitter: {
-      card: "summary_large_image",
-      title: `${folder.name} (${folder.imageCount} ảnh)`,
+      card: ogImage ? "summary_large_image" : "summary",
+      title: `${folder.name} (${folder.imageCount} tệp)`,
       description,
       images: ogImage ? [ogImage] : undefined,
     },

@@ -1,4 +1,9 @@
 import type { ImageAssetDoc } from "@/models/ImageAsset";
+import {
+  classifyFileMeta,
+  type CloudinaryResourceType,
+  type FileCategory,
+} from "@/lib/fileTypes";
 
 export interface ImageDTO {
   id: string;
@@ -15,6 +20,10 @@ export interface ImageDTO {
   width: number;
   height: number;
   bytes: number;
+  resourceType: CloudinaryResourceType;
+  fileCategory: FileCategory;
+  mimeType: string;
+  duration: number;
   viewCount: number;
   downloadCount: number;
   shareCount: number;
@@ -39,6 +48,9 @@ export interface FolderSummaryDTO {
     secureUrl: string;
     width: number;
     height: number;
+    fileCategory?: FileCategory;
+    resourceType?: CloudinaryResourceType;
+    format?: string;
   }>;
   createdAt: string;
   updatedAt: string;
@@ -74,6 +86,26 @@ export interface GalleryResponseDTO {
 }
 
 export function serializeImage(doc: ImageAssetDoc): ImageDTO {
+  const inferred = classifyFileMeta(
+    doc.originalFilename || `${doc.title}.${doc.format || ""}`,
+    doc.mimeType || ""
+  );
+
+  const resourceType: CloudinaryResourceType =
+    doc.resourceType === "video" || doc.resourceType === "raw"
+      ? doc.resourceType
+      : doc.resourceType === "image"
+      ? "image"
+      : inferred.resourceType;
+
+  const fileCategory: FileCategory =
+    doc.fileCategory &&
+    ["image", "video", "audio", "pdf", "document", "archive", "other"].includes(
+      doc.fileCategory
+    )
+      ? (doc.fileCategory as FileCategory)
+      : inferred.fileCategory;
+
   return {
     id: doc._id.toString(),
     publicId: doc.publicId,
@@ -85,10 +117,14 @@ export function serializeImage(doc: ImageAssetDoc): ImageDTO {
     tags: Array.isArray(doc.tags) ? doc.tags : [],
     originalFilename: doc.originalFilename,
     secureUrl: doc.secureUrl,
-    format: doc.format,
-    width: doc.width,
-    height: doc.height,
+    format: doc.format || inferred.format,
+    width: typeof doc.width === "number" ? doc.width : 0,
+    height: typeof doc.height === "number" ? doc.height : 0,
     bytes: doc.bytes,
+    resourceType,
+    fileCategory,
+    mimeType: doc.mimeType ?? "",
+    duration: typeof doc.duration === "number" ? doc.duration : 0,
     viewCount: doc.viewCount ?? 0,
     downloadCount: doc.downloadCount ?? 0,
     shareCount: doc.shareCount ?? 0,

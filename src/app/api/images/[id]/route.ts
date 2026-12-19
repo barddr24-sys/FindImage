@@ -180,8 +180,12 @@ export async function DELETE(
           .lean<Pick<FolderDoc, "slug"> | null>()
       : null;
 
-    // Delete from Cloudinary first so we don't leave orphaned files
-    await deleteCloudinaryAsset(existing.publicId);
+    // Delete from Cloudinary first using the exact resourceType (image / video / raw)
+    const resourceType =
+      existing.resourceType === "video" || existing.resourceType === "raw"
+        ? existing.resourceType
+        : "image";
+    await deleteCloudinaryAsset(existing.publicId, resourceType);
 
     // Then remove metadata from MongoDB
     await ImageAssetModel.findByIdAndDelete(id);
