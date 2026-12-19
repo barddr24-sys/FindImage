@@ -13,7 +13,9 @@ import {
   FolderPlus,
   HardDrive,
   Image as ImageIcon,
+  Layers,
   LayoutGrid,
+  ListOrdered,
   Loader2,
   Plus,
   RefreshCw,
@@ -34,6 +36,7 @@ import {
   copyActualImageToClipboard,
   downloadSelectedImageFiles,
   shareImageFilesDirectly,
+  shareOrDownloadMergedImage,
 } from "@/lib/shareFiles";
 import type {
   FolderSummaryDTO,
@@ -76,6 +79,8 @@ export function GalleryClient({
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [sendingSelected, setSendingSelected] = useState(false);
+  const [mergingSelected, setMergingSelected] = useState(false);
+  const [stepSendIndex, setStepSendIndex] = useState<number | null>(null);
   const [sendProgressText, setSendProgressText] = useState("");
   const [downloadingSelected, setDownloadingSelected] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState(0);
@@ -251,6 +256,71 @@ export function GalleryClient({
     } finally {
       setSendingSelected(false);
       setSendProgressText("");
+    }
+  }
+
+  async function handleMergeFromGallery() {
+    if (selectedImages.length < 2 || mergingSelected) return;
+    setMergingSelected(true);
+    setShareNotice(null);
+    try {
+      const res = await shareOrDownloadMergedImage(
+        selectedImages,
+        `FindImage-ghep-${selectedImages.length}-anh`
+      );
+      if (res.status === "shared") {
+        showToast(
+          res.downloaded
+            ? `Đã lưu ảnh ghép HD (${selectedImages.length} ảnh đúng thứ tự) về máy!`
+            : `Đã ghép ${selectedImages.length} ảnh đúng thứ tự thành 1 ảnh HD gửi sang Zalo!`
+        );
+        setSelectMode(false);
+        setSelectedIds([]);
+      } else if (res.status === "error") {
+        setShareNotice(res.message);
+      }
+    } finally {
+      setMergingSelected(false);
+    }
+  }
+
+  async function handleSendStepFromGallery() {
+    if (
+      stepSendIndex === null ||
+      !selectedImages[stepSendIndex] ||
+      sendingSelected
+    ) {
+      return;
+    }
+    const img = selectedImages[stepSendIndex];
+    setSendingSelected(true);
+    setShareNotice(null);
+    try {
+      const res = await shareImageFilesDirectly([img]);
+      if (res.status === "shared") {
+        if (stepSendIndex + 1 < selectedImages.length) {
+          const next = stepSendIndex + 1;
+          setStepSendIndex(next);
+          showToast(
+            `Đã gửi ảnh ${stepSendIndex + 1}/${selectedImages.length} — bấm gửi tiếp ảnh ${next + 1}!`
+          );
+        } else {
+          showToast(
+            `Hoàn tất gửi đủ ${selectedImages.length} ảnh đúng thứ tự sang Zalo!`
+          );
+          setStepSendIndex(null);
+          setSelectMode(false);
+          setSelectedIds([]);
+        }
+      } else if (
+        res.status === "needs_https" ||
+        res.status === "unsupported" ||
+        res.status === "error"
+      ) {
+        setShareNotice(res.message);
+      }
+    } finally {
+      setSendingSelected(false);
     }
   }
 
@@ -794,62 +864,144 @@ export function GalleryClient({
       {/* Floating Cross-Folder Selection Send Bar OR Normal Mobile Bottom Navigation */}
       {selectMode && viewMode === "all" ? (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-indigo-400/30 bg-[#0d1220]/96 backdrop-blur-xl pb-safe">
-          <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-3.5 pt-3 sm:py-3.5">
-            <button
-              type="button"
-              disabled={selectedImages.length === 0 || sendingSelected}
-              onClick={() => void handleSendSelectedFromGallery()}
-              className="inline-flex flex-1 min-h-12 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-500 to-indigo-500 px-4 text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-45"
-            >
-              {sendingSelected ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>{sendProgressText || "Đang lấy ảnh..."}</span>
-                </>
-              ) : (
-                <>
-                  <Send className="h-4 w-4" />
-                  <span>
-                    {selectedImages.length > 0
-                      ? `Gửi ${selectedImages.length} ảnh (Zalo / App)`
-                      : "Chạm chọn ảnh để gửi"}
+          {stepSendIndex !== null && selectedImages[stepSendIndex] ? (
+            <div className="mx-auto max-w-3xl px-3.5 pt-3 sm:py-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="truncate font-semibold text-amber-300">
+                  Gửi lần lượt {stepSendIndex + 1}/{selectedImages.length}:{" "}
+                  <span className="text-white">
+                    {selectedImages[stepSendIndex].originalFilename ||
+                      selectedImages[stepSendIndex].title}
                   </span>
-                </>
-              )}
-            </button>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setStepSendIndex(null)}
+                  className="shrink-0 rounded-lg px-2 py-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                >
+                  Đóng
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={sendingSelected}
+                  onClick={() => void handleSendStepFromGallery()}
+                  className="inline-flex flex-1 min-h-12 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-500 to-indigo-500 px-4 text-sm font-bold text-white shadow-lg disabled:opacity-50"
+                >
+                  {sendingSelected ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
+                  Gửi ảnh {stepSendIndex + 1}/{selectedImages.length} sang Zalo
+                </button>
+                {stepSendIndex + 1 < selectedImages.length && (
+                  <button
+                    type="button"
+                    onClick={() => setStepSendIndex(stepSendIndex + 1)}
+                    className="inline-flex min-h-12 items-center justify-center rounded-2xl border border-white/15 bg-white/8 px-3.5 text-xs font-semibold text-slate-200"
+                  >
+                    Bỏ qua →
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="mx-auto max-w-3xl px-3.5 pt-3 sm:py-3.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={selectedImages.length === 0 || sendingSelected}
+                  onClick={() => void handleSendSelectedFromGallery()}
+                  className="inline-flex flex-1 min-h-12 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-500 to-indigo-500 px-4 text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-45"
+                >
+                  {sendingSelected ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>{sendProgressText || "Đang lấy ảnh..."}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-4 w-4" />
+                      <span>
+                        {selectedImages.length > 0
+                          ? `Gửi ${selectedImages.length} ảnh (Zalo)`
+                          : "Chạm chọn ảnh để gửi"}
+                      </span>
+                    </>
+                  )}
+                </button>
 
-            {selectedImages.length === 1 && (
-              <button
-                type="button"
-                onClick={() => void handleCopySingleFromGallery()}
-                className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 px-3.5 text-xs font-semibold text-white"
-              >
-                <Copy className="h-4 w-4" />
-                Copy ảnh
-              </button>
-            )}
+                {selectedImages.length === 1 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopySingleFromGallery()}
+                    className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 px-3.5 text-xs font-semibold text-white"
+                  >
+                    <Copy className="h-4 w-4" />
+                    Copy ảnh
+                  </button>
+                )}
 
-            <button
-              type="button"
-              disabled={selectedImages.length === 0 || downloadingSelected}
-              onClick={() => void handleDownloadSelectedFromGallery()}
-              className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-emerald-500 px-3.5 text-xs font-bold text-slate-950 disabled:opacity-45"
-            >
-              {downloadingSelected ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>{downloadProgress}%</span>
-                </>
-              ) : (
-                <>
-                  <Download className="h-4 w-4" />
-                  <span>
-                    Lưu{selectedImages.length > 0 ? ` (${selectedImages.length})` : ""}
-                  </span>
-                </>
+                <button
+                  type="button"
+                  disabled={selectedImages.length === 0 || downloadingSelected}
+                  onClick={() => void handleDownloadSelectedFromGallery()}
+                  className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-emerald-500 px-3.5 text-xs font-bold text-slate-950 disabled:opacity-45"
+                >
+                  {downloadingSelected ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>{downloadProgress}%</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="h-4 w-4" />
+                      <span>
+                        Lưu
+                        {selectedImages.length > 0
+                          ? ` (${selectedImages.length})`
+                          : ""}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {selectedImages.length >= 2 && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={mergingSelected}
+                    onClick={() => void handleMergeFromGallery()}
+                    className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-400/15 px-3 text-xs font-semibold text-amber-200 disabled:opacity-50"
+                  >
+                    {mergingSelected ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Đang ghép HD...
+                      </>
+                    ) : (
+                      <>
+                        <Layers className="h-3.5 w-3.5" />
+                        Ghép 1 ảnh đúng thứ tự
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setStepSendIndex(0)}
+                    className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-indigo-400/35 bg-indigo-500/15 px-3 text-xs font-semibold text-indigo-200"
+                  >
+                    <ListOrdered className="h-3.5 w-3.5" />
+                    Gửi lần lượt 1 → {selectedImages.length}
+                  </button>
+                </div>
               )}
-            </button>
-          </div>
+            </div>
+          )}
         </div>
       ) : (
         <nav
