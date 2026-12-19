@@ -22,6 +22,11 @@ const FolderSchema = new Schema(
       trim: true,
       maxlength: 500,
     },
+    sortOrder: {
+      type: Number,
+      default: 0,
+      index: true,
+    },
     viewCount: {
       type: Number,
       default: 0,
@@ -38,6 +43,7 @@ const FolderSchema = new Schema(
   }
 );
 
+FolderSchema.index({ sortOrder: 1, updatedAt: -1 });
 FolderSchema.index({ updatedAt: -1 });
 FolderSchema.index({ name: 1 });
 

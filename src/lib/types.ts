@@ -27,6 +27,7 @@ export interface FolderSummaryDTO {
   name: string;
   slug: string;
   description: string;
+  sortOrder: number;
   imageCount: number;
   totalBytes: number;
   totalDownloads: number;

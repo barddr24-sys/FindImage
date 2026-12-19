@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  ArrowDownAZ,
   Check,
   CheckSquare,
   ClipboardPaste,
@@ -15,6 +15,7 @@ import {
   FileText,
   Folder,
   FolderPlus,
+  GripHorizontal,
   HardDrive,
   Image as ImageIcon,
   Layers,
@@ -23,6 +24,7 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  Save,
   Search,
   Send,
   Share2,
@@ -52,15 +54,8 @@ import type {
   ImageDTO,
 } from "@/lib/types";
 import { FolderCard } from "./FolderCard";
-
-const UploadDialog = dynamic(
-  () => import("./UploadDialog").then((m) => m.UploadDialog),
-  { ssr: false }
-);
-const ImageDetailDialog = dynamic(
-  () => import("./ImageDetailDialog").then((m) => m.ImageDetailDialog),
-  { ssr: false }
-);
+import { UploadDialog } from "./UploadDialog";
+import { ImageDetailDialog } from "./ImageDetailDialog";
 
 interface GalleryClientProps {
   initialData: GalleryResponseDTO | null;
@@ -77,6 +72,18 @@ export function GalleryClient({
   const [loading, setLoading] = useState(false);
 
   const [viewMode, setViewMode] = useState<"folders" | "all">("folders");
+  const [folderSort, setFolderSort] = useState<
+    "custom" | "name" | "newest" | "count"
+  >("custom");
+  const [folderReorderMode, setFolderReorderMode] = useState(false);
+  const [orderedFolders, setOrderedFolders] = useState<FolderSummaryDTO[]>(
+    initialData?.folders ?? []
+  );
+  const [folderOrderDirty, setFolderOrderDirty] = useState(false);
+  const [savingFolderOrder, setSavingFolderOrder] = useState(false);
+  const [draggedFolderId, setDraggedFolderId] = useState<string | null>(null);
+  const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
+
   const [searchInput, setSearchInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [selectedTag, setSelectedTag] = useState("");
@@ -242,7 +249,148 @@ export function GalleryClient({
     }
   }
 
+  // Keep orderedFolders synced when fresh server data arrives (outside active reorder edits)
+  useEffect(() => {
+    if (!folderReorderMode && data?.folders) {
+      setOrderedFolders(data.folders);
+      setFolderOrderDirty(false);
+    }
+  }, [data?.folders, folderReorderMode]);
+
   const folders = data?.folders ?? [];
+
+  // Displayed folders respect either active manual reorder list or selected sort view
+  const displayedFolders: FolderSummaryDTO[] = folderReorderMode
+    ? orderedFolders
+    : [...folders].sort((a, b) => {
+        if (folderSort === "name") {
+          return a.name.localeCompare(b.name, "vi", {
+            numeric: true,
+            sensitivity: "base",
+          });
+        }
+        if (folderSort === "newest") {
+          return (
+            new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+          );
+        }
+        if (folderSort === "count") {
+          return b.imageCount - a.imageCount || a.sortOrder - b.sortOrder;
+        }
+        return (
+          a.sortOrder - b.sortOrder ||
+          new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+        );
+      });
+
+  function enterFolderReorderMode() {
+    setFolderSort("custom");
+    setOrderedFolders([...displayedFolders]);
+    setFolderOrderDirty(false);
+    setFolderReorderMode(true);
+    setShareNotice(null);
+  }
+
+  function cancelFolderReorderMode() {
+    setFolderReorderMode(false);
+    setOrderedFolders(folders);
+    setFolderOrderDirty(false);
+    setDraggedFolderId(null);
+    setDragOverFolderId(null);
+  }
+
+  function moveFolderCard(index: number, delta: -1 | 1) {
+    const target = index + delta;
+    if (target < 0 || target >= orderedFolders.length) return;
+    setOrderedFolders((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(target, 0, moved);
+      return next;
+    });
+    setFolderOrderDirty(true);
+  }
+
+  function dropFolderOnto(targetId: string) {
+    if (!draggedFolderId || draggedFolderId === targetId) {
+      setDraggedFolderId(null);
+      setDragOverFolderId(null);
+      return;
+    }
+    setOrderedFolders((prev) => {
+      const fromIndex = prev.findIndex((f) => f.id === draggedFolderId);
+      const toIndex = prev.findIndex((f) => f.id === targetId);
+      if (fromIndex === -1 || toIndex === -1) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return next;
+    });
+    setFolderOrderDirty(true);
+    setDraggedFolderId(null);
+    setDragOverFolderId(null);
+  }
+
+  function sortOrderedFoldersByName() {
+    setOrderedFolders((prev) =>
+      [...prev].sort((a, b) =>
+        a.name.localeCompare(b.name, "vi", {
+          numeric: true,
+          sensitivity: "base",
+        })
+      )
+    );
+    setFolderOrderDirty(true);
+  }
+
+  async function saveFolderOrderToServer() {
+    if (savingFolderOrder || orderedFolders.length === 0) return;
+    setSavingFolderOrder(true);
+    setShareNotice(null);
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (savedPasscode.trim()) {
+        headers["x-admin-passcode"] = savedPasscode.trim();
+      }
+
+      const res = await fetch("/api/folders/reorder", {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({
+          folderIds: orderedFolders.map((f) => f.id),
+        }),
+      });
+
+      const json = (await res.json()) as {
+        reordered?: boolean;
+        message?: string;
+      };
+
+      if (!res.ok || !json.reordered) {
+        throw new Error(json.message || "Không thể lưu thứ tự thư mục.");
+      }
+
+      const updatedFolders = orderedFolders.map((f, idx) => ({
+        ...f,
+        sortOrder: idx,
+      }));
+      setData((prev) => (prev ? { ...prev, folders: updatedFolders } : prev));
+      setFolderReorderMode(false);
+      setFolderOrderDirty(false);
+      setFolderSort("custom");
+      showToast("Đã lưu thứ tự thư mục chính!");
+      router.refresh();
+    } catch (err: unknown) {
+      setShareNotice(
+        err instanceof Error ? err.message : "Lỗi khi lưu thứ tự thư mục."
+      );
+    } finally {
+      setSavingFolderOrder(false);
+    }
+  }
+
   const items = data?.items ?? [];
   const topTags = data?.topTags ?? [];
   const stats = data?.stats ?? {
@@ -603,6 +751,51 @@ export function GalleryClient({
             </div>
 
             <div className="flex items-center gap-2">
+              {viewMode === "folders" && (
+                <>
+                  {!folderReorderMode && (
+                    <select
+                      aria-label="Sắp xếp thư mục"
+                      value={folderSort}
+                      onChange={(e) =>
+                        setFolderSort(
+                          e.target.value as
+                            | "custom"
+                            | "name"
+                            | "newest"
+                            | "count"
+                        )
+                      }
+                      className="flex-1 sm:flex-none min-h-11 rounded-2xl border border-white/10 bg-[#121622] px-3.5 py-2 text-sm text-slate-200 focus:border-amber-400 focus:outline-none"
+                    >
+                      <option value="custom">Thứ tự tùy chỉnh</option>
+                      <option value="name">Tên A → Z</option>
+                      <option value="newest">Mới cập nhật</option>
+                      <option value="count">Nhiều ảnh nhất</option>
+                    </select>
+                  )}
+
+                  {folders.length > 1 && !debouncedQuery && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        folderReorderMode
+                          ? cancelFolderReorderMode()
+                          : enterFolderReorderMode()
+                      }
+                      className={`inline-flex shrink-0 min-h-11 items-center gap-1.5 rounded-2xl border px-3.5 py-2 text-xs font-semibold transition ${
+                        folderReorderMode
+                          ? "border-amber-400/50 bg-amber-400/20 text-amber-200"
+                          : "border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10"
+                      }`}
+                    >
+                      <GripHorizontal className="h-4 w-4" />
+                      {folderReorderMode ? "Đang sắp xếp" : "Sắp xếp thứ tự"}
+                    </button>
+                  )}
+                </>
+              )}
+
               {viewMode === "all" && items.length > 0 && (
                 <button
                   type="button"
@@ -732,10 +925,67 @@ export function GalleryClient({
           </div>
         )}
 
+        {/* Folder Reorder Banner */}
+        {viewMode === "folders" && folderReorderMode && (
+          <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-2xl border border-amber-400/35 bg-amber-400/10 px-4 py-3">
+            <div className="space-y-0.5">
+              <p className="text-xs sm:text-sm font-semibold text-amber-100">
+                Chế độ sắp xếp thư mục chính
+              </p>
+              <p className="text-[11px] text-amber-200/80">
+                Kéo thả thư mục (trên máy tính) hoặc bấm nút <strong>← / →</strong> (trên điện thoại), sau đó bấm <strong>Lưu thứ tự</strong>.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {data?.passcodeRequired && (
+                <input
+                  type="password"
+                  value={savedPasscode}
+                  onChange={(e) => setSavedPasscode(e.target.value)}
+                  placeholder="Admin Passcode"
+                  className="min-h-9 w-32 rounded-xl border border-amber-300/35 bg-black/40 px-2.5 text-xs text-white focus:outline-none"
+                />
+              )}
+
+              <button
+                type="button"
+                onClick={sortOrderedFoldersByName}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-amber-300/35 bg-black/30 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-black/50"
+              >
+                <ArrowDownAZ className="h-3.5 w-3.5" />
+                Xếp A → Z
+              </button>
+
+              <button
+                type="button"
+                onClick={cancelFolderReorderMode}
+                className="min-h-9 rounded-xl px-3 py-1.5 text-xs text-slate-300 hover:bg-white/10"
+              >
+                Hủy
+              </button>
+
+              <button
+                type="button"
+                disabled={!folderOrderDirty || savingFolderOrder}
+                onClick={() => void saveFolderOrderToServer()}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow hover:bg-amber-300 disabled:opacity-45"
+              >
+                {savingFolderOrder ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                Lưu thứ tự
+              </button>
+            </div>
+          </section>
+        )}
+
         {/* FOLDER VIEW */}
         {viewMode === "folders" && !error && (
           <>
-            {!loading && folders.length === 0 ? (
+            {!loading && displayedFolders.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-white/12 bg-white/[0.02] px-5 py-16 sm:py-20 text-center">
                 <div className="flex h-14 w-14 sm:h-16 sm:w-16 items-center justify-center rounded-3xl bg-amber-400/15 text-amber-300">
                   <FolderPlus className="h-7 w-7 sm:h-8 sm:w-8" />
@@ -764,12 +1014,35 @@ export function GalleryClient({
                 aria-label="Danh sách thư mục ảnh"
                 className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
               >
-                {folders.map((folder, index) => (
+                {displayedFolders.map((folder, index) => (
                   <FolderCard
                     key={folder.id}
                     folder={folder}
                     priority={index < 2}
                     onQuickShare={handleQuickShareFolder}
+                    reorderMode={folderReorderMode}
+                    orderNumber={index + 1}
+                    canMovePrev={index > 0}
+                    canMoveNext={index < displayedFolders.length - 1}
+                    onMovePrev={() => moveFolderCard(index, -1)}
+                    onMoveNext={() => moveFolderCard(index, 1)}
+                    isDragging={draggedFolderId === folder.id}
+                    isDropTarget={
+                      dragOverFolderId === folder.id &&
+                      draggedFolderId !== folder.id
+                    }
+                    onDragStart={() => setDraggedFolderId(folder.id)}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (dragOverFolderId !== folder.id) {
+                        setDragOverFolderId(folder.id);
+                      }
+                    }}
+                    onDrop={() => dropFolderOnto(folder.id)}
+                    onDragEnd={() => {
+                      setDraggedFolderId(null);
+                      setDragOverFolderId(null);
+                    }}
                   />
                 ))}
               </section>

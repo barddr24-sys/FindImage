@@ -4,7 +4,7 @@
 
 ## Kiến trúc nổi bật (Tối ưu cho Vercel)
 
-* **Quản lý theo Thư mục kiểu Windows Explorer:** Hỗ trợ chọn **cả thư mục từ máy tính** (`webkitdirectory`), tự lấy tên thư mục và giữ nguyên thứ tự ảnh tự nhiên (`1, 2, 3...`), cho phép sắp xếp lại thứ tự trước và sau khi upload.
+* **Quản lý theo Thư mục kiểu Windows Explorer:** Hỗ trợ chọn **cả thư mục từ máy tính** (`webkitdirectory`), tự lấy tên thư mục và giữ nguyên thứ tự ảnh tự nhiên (`1, 2, 3...`), cho phép **sắp xếp thứ tự cả các thư mục chính** (kéo thả trên máy tính hoặc nút `← / →` trên điện thoại, lưu MongoDB + đồng bộ Redis) lẫn sắp xếp ảnh bên trong từng thư mục.
 * **Chia sẻ nguyên cả Thư mục qua Zalo / MXH (`/folders/[slug]`):** Gửi 1 link duy nhất cho người nhận — hiển thị sẵn đúng thứ tự đã sắp xếp (chế độ Lưới Explorer hoặc Cuộn dọc liền mạch), có ảnh preview Open Graph (`1200×630`), hỗ trợ **Xuất & gửi 1 file PDF nhiều trang** (đúng thứ tự Trang 1 → Trang 2 → ..., không nén lại ảnh gốc), **Ghép 1 ảnh HD**, **Gửi lần lượt**, và **Tải tất cả (.zip)**.
 * **Sao chép & Dán ảnh tức thì (Copy & Paste):** Nút **Copy ảnh** 1 chạm trên từng ảnh và **Copy ảnh ghép** cho nhiều ảnh (tương thích Safari, Chrome, Edge — dán `Ctrl+V` thẳng vào Zalo / Messenger / Word); hỗ trợ bấm **`Ctrl+V`** bất cứ đâu hoặc bấm nút **Dán ảnh** để upload ảnh từ Clipboard / ảnh chụp màn hình lên thẳng thư mục hiện tại.
 * **Tối ưu hiệu năng & Mobile mượt 60fps:** `React.cache()` gom trùng lặp truy vấn MongoDB, `after()` ghi lượt xem bất đồng bộ không chặn HTML, tải động (`dynamic import`) cho `JSZip`, `pdf-lib` và các hộp thoại modal, skeleton loading tức thì (`loading.tsx`), `staleTimes` cache điều hướng client 30 giây, và `content-visibility: auto`.

@@ -72,11 +72,19 @@ export async function ensureFolderByName(
     return existing;
   }
 
+  const lastFolder = await FolderModel.findOne({})
+    .sort({ sortOrder: -1 })
+    .select("sortOrder")
+    .lean<{ sortOrder?: number } | null>();
+  const nextSortOrder =
+    typeof lastFolder?.sortOrder === "number" ? lastFolder.sortOrder + 1 : 0;
+
   const slug = await generateUniqueSlug(cleanName);
   const created = await FolderModel.create({
     name: cleanName,
     slug,
     description: description?.trim() || "",
+    sortOrder: nextSortOrder,
   });
 
   return created.toObject() as FolderDoc;
@@ -130,7 +138,7 @@ export async function listFolderSummaries(search?: string): Promise<FolderSummar
   }
 
   const folders = await FolderModel.find(folderFilter)
-    .sort({ updatedAt: -1 })
+    .sort({ sortOrder: 1, updatedAt: -1 })
     .lean<FolderDoc[]>();
 
   if (folders.length === 0) return [];
@@ -189,6 +197,7 @@ export async function listFolderSummaries(search?: string): Promise<FolderSummar
       name: folder.name,
       slug: folder.slug,
       description: folder.description ?? "",
+      sortOrder: typeof folder.sortOrder === "number" ? folder.sortOrder : 0,
       imageCount: group?.imageCount ?? 0,
       totalBytes: group?.totalBytes ?? 0,
       totalDownloads: group?.totalDownloads ?? 0,
@@ -262,6 +271,7 @@ export async function getFolderBySlugOrId(
       name: folder.name,
       slug: folder.slug,
       description: folder.description ?? "",
+      sortOrder: typeof folder.sortOrder === "number" ? folder.sortOrder : 0,
       imageCount: images.length,
       totalBytes,
       totalDownloads,
@@ -374,6 +384,28 @@ export async function reorderFolderImages(
   await ImageAssetModel.bulkWrite(ops);
   await FolderModel.updateOne({ _id: folder._id }, { $set: { updatedAt: new Date() } });
   await invalidateCache({ folderSlugs: [folder.slug] });
+  return true;
+}
+
+export async function reorderFolders(
+  orderedFolderIds: string[]
+): Promise<boolean> {
+  await connectToDatabase();
+
+  const validIds = orderedFolderIds.filter((id) =>
+    mongoose.Types.ObjectId.isValid(id)
+  );
+  if (validIds.length === 0) return true;
+
+  const ops = validIds.map((id, index) => ({
+    updateOne: {
+      filter: { _id: new mongoose.Types.ObjectId(id) },
+      update: { $set: { sortOrder: index } },
+    },
+  }));
+
+  await FolderModel.bulkWrite(ops);
+  await invalidateCache();
   return true;
 }
 

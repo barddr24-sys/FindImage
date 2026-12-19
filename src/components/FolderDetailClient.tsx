@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -50,15 +49,8 @@ import {
   shareOrDownloadPdf,
 } from "@/lib/shareFiles";
 import type { FolderDetailDTO, ImageDTO } from "@/lib/types";
-
-const UploadDialog = dynamic(
-  () => import("./UploadDialog").then((m) => m.UploadDialog),
-  { ssr: false }
-);
-const ImageDetailDialog = dynamic(
-  () => import("./ImageDetailDialog").then((m) => m.ImageDetailDialog),
-  { ssr: false }
-);
+import { UploadDialog } from "./UploadDialog";
+import { ImageDetailDialog } from "./ImageDetailDialog";
 
 interface FolderDetailClientProps {
   initialDetail: FolderDetailDTO;
