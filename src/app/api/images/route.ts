@@ -26,6 +26,14 @@ const createImageSchema = z.object({
 });
 
 export async function GET(request: NextRequest) {
+  const access = verifyWriteAccess(request);
+  if (!access.ok) {
+    return NextResponse.json(
+      { error: "UNAUTHORIZED", message: access.message },
+      { status: 401 }
+    );
+  }
+
   try {
     const { searchParams } = request.nextUrl;
     const sortParam = searchParams.get("sort");

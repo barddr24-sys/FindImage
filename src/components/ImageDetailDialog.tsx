@@ -27,6 +27,7 @@ import { ShareActions } from "./ShareActions";
 interface ImageDetailDialogProps {
   image: ImageDTO | null;
   onClose: () => void;
+  isAdmin?: boolean;
   passcodeRequired: boolean;
   savedPasscode: string;
   onSavePasscode: (passcode: string) => void;
@@ -40,6 +41,7 @@ interface ImageDetailDialogProps {
 export function ImageDetailDialog({
   image,
   onClose,
+  isAdmin = true,
   passcodeRequired,
   savedPasscode,
   onSavePasscode,
@@ -522,63 +524,65 @@ export function ImageDetailDialog({
               )}
             </div>
 
-            {/* Footer actions */}
-            <div className="flex items-center justify-between gap-2 border-t border-white/10 px-5 py-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsEditing((v) => !v);
-                  setConfirmDelete(false);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 px-3 py-2 text-xs font-medium text-slate-300 transition hover:bg-white/10"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                {isEditing ? "Đóng sửa" : "Chỉnh sửa"}
-              </button>
-
-              {confirmDelete ? (
-                <div className="flex items-center gap-2">
-                  {passcodeRequired && (
-                    <input
-                      type="password"
-                      value={passcode}
-                      onChange={(e) => setPasscode(e.target.value)}
-                      placeholder="Passcode"
-                      className="w-28 rounded-lg border border-amber-400/30 bg-black/40 px-2 py-1 text-xs text-white focus:outline-none"
-                    />
-                  )}
-                  <button
-                    type="button"
-                    disabled={deleting}
-                    onClick={() => void handleDelete()}
-                    className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
-                  >
-                    {deleting ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Trash2 className="h-3.5 w-3.5" />
-                    )}
-                    Xác nhận xóa
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(false)}
-                    className="rounded-xl px-2.5 py-2 text-xs text-slate-400 hover:bg-white/10"
-                  >
-                    Hủy
-                  </button>
-                </div>
-              ) : (
+            {/* Footer admin actions (hidden for public Zalo viewers) */}
+            {isAdmin && (
+              <div className="flex items-center justify-between gap-2 border-t border-white/10 px-5 py-3">
                 <button
                   type="button"
-                  onClick={() => setConfirmDelete(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20"
+                  onClick={() => {
+                    setIsEditing((v) => !v);
+                    setConfirmDelete(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 px-3 py-2 text-xs font-medium text-slate-300 transition hover:bg-white/10"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Xóa ảnh
+                  <Pencil className="h-3.5 w-3.5" />
+                  {isEditing ? "Đóng sửa" : "Chỉnh sửa"}
                 </button>
-              )}
-            </div>
+
+                {confirmDelete ? (
+                  <div className="flex items-center gap-2">
+                    {passcodeRequired && (
+                      <input
+                        type="password"
+                        value={passcode}
+                        onChange={(e) => setPasscode(e.target.value)}
+                        placeholder="Passcode"
+                        className="w-28 rounded-lg border border-amber-400/30 bg-black/40 px-2 py-1 text-xs text-white focus:outline-none"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={() => void handleDelete()}
+                      className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                    >
+                      {deleting ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
+                      Xác nhận xóa
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(false)}
+                      className="rounded-xl px-2.5 py-2 text-xs text-slate-400 hover:bg-white/10"
+                    >
+                      Hủy
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Xóa ảnh
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

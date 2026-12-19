@@ -29,6 +29,7 @@ import {
   Send,
   Share2,
   Smartphone,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -54,9 +55,13 @@ import { ImageDetailDialog } from "./ImageDetailDialog";
 
 interface FolderDetailClientProps {
   initialDetail: FolderDetailDTO;
+  isAdmin: boolean;
 }
 
-export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
+export function FolderDetailClient({
+  initialDetail,
+  isAdmin,
+}: FolderDetailClientProps) {
   const router = useRouter();
   const [folder, setFolder] = useState(initialDetail.folder);
   const [images, setImages] = useState<ImageDTO[]>(initialDetail.images);
@@ -120,9 +125,9 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeIndex, images.length]);
 
-  // Global Ctrl+V / Cmd+V anywhere inside the folder to paste & upload images straight into this folder
+  // Global Ctrl+V / Cmd+V anywhere inside the folder (Admin only)
   useEffect(() => {
-    if (uploadOpen) return;
+    if (!isAdmin || uploadOpen) return;
     const onPaste = (event: ClipboardEvent) => {
       const files = extractImagesFromClipboardEvent(event);
       if (files.length > 0) {
@@ -133,7 +138,7 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [uploadOpen]);
+  }, [isAdmin, uploadOpen]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -619,14 +624,23 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
       <header className="sticky top-0 z-30 border-b border-white/8 bg-[#0b0d13]/96 sm:bg-[#0b0d13]/88 sm:backdrop-blur-md pt-safe">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2.5 px-3.5 py-3 sm:px-6 lg:px-8">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Link
-              href="/"
-              aria-label="Quay lại danh sách thư mục"
-              className="inline-flex h-10 w-10 sm:w-auto sm:px-3 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] text-xs font-medium text-slate-200 transition hover:bg-white/10"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              <span className="hidden sm:inline">Thư mục</span>
-            </Link>
+            {isAdmin ? (
+              <Link
+                href="/"
+                aria-label="Quay lại danh sách thư mục"
+                className="inline-flex h-10 w-10 sm:w-auto sm:px-3 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] text-xs font-medium text-slate-200 transition hover:bg-white/10"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span className="hidden sm:inline">Thư mục</span>
+              </Link>
+            ) : (
+              <div
+                title="FindImage"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950"
+              >
+                <Sparkles className="h-4 w-4" />
+              </div>
+            )}
 
             <div className="flex items-center gap-2 min-w-0">
               <div className="hidden sm:flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300">
@@ -768,14 +782,16 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => setUploadOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-amber-300"
-            >
-              <CloudUpload className="h-4 w-4" />
-              Thêm ảnh
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setUploadOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-amber-300"
+              >
+                <CloudUpload className="h-4 w-4" />
+                Thêm ảnh
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -868,15 +884,17 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => void handlePasteFromToolbar()}
-                  title="Dán ảnh từ bộ nhớ tạm (hoặc bấm Ctrl+V)"
-                  className="inline-flex shrink-0 min-h-9 items-center gap-1.5 rounded-xl border border-indigo-400/35 bg-indigo-500/15 px-3 py-1.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25"
-                >
-                  <ClipboardPaste className="h-3.5 w-3.5" />
-                  Dán ảnh
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => void handlePasteFromToolbar()}
+                    title="Dán ảnh từ bộ nhớ tạm (hoặc bấm Ctrl+V)"
+                    className="inline-flex shrink-0 min-h-9 items-center gap-1.5 rounded-xl border border-indigo-400/35 bg-indigo-500/15 px-3 py-1.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25"
+                  >
+                    <ClipboardPaste className="h-3.5 w-3.5" />
+                    Dán ảnh
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -905,7 +923,7 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                   Telegram
                 </button>
 
-                {images.length > 1 && (
+                {isAdmin && images.length > 1 && (
                   <button
                     type="button"
                     onClick={() => setReorderMode((v) => !v)}
@@ -920,17 +938,19 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingFolder((v) => !v);
-                    setConfirmDeleteFolder(false);
-                  }}
-                  className="inline-flex sm:hidden shrink-0 min-h-9 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-300"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                  Sửa
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingFolder((v) => !v);
+                      setConfirmDeleteFolder(false);
+                    }}
+                    className="inline-flex sm:hidden shrink-0 min-h-9 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-300"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Sửa
+                  </button>
+                )}
               </div>
 
               {/* Desktop layout + reorder + edit controls */}
@@ -964,7 +984,7 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                   </button>
                 </div>
 
-                {images.length > 1 && (
+                {isAdmin && images.length > 1 && (
                   <button
                     type="button"
                     onClick={() => setReorderMode((v) => !v)}
@@ -979,17 +999,19 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingFolder((v) => !v);
-                    setConfirmDeleteFolder(false);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-white/10"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                  Đổi tên
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingFolder((v) => !v);
+                      setConfirmDeleteFolder(false);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-white/10"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Đổi tên
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1153,14 +1175,16 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
             <h2 className="mt-4 text-base sm:text-lg font-semibold text-white">
               Thư mục này chưa có ảnh nào
             </h2>
-            <button
-              type="button"
-              onClick={() => setUploadOpen(true)}
-              className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-2xl bg-amber-400 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-300"
-            >
-              <CloudUpload className="h-4 w-4" />
-              Tải ảnh vào thư mục
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setUploadOpen(true)}
+                className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-2xl bg-amber-400 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-300"
+              >
+                <CloudUpload className="h-4 w-4" />
+                Tải ảnh vào thư mục
+              </button>
+            )}
           </div>
         ) : layoutMode === "grid" ? (
           /* Explorer-style STRICT LEFT-TO-RIGHT ORDERED GRID */
@@ -1646,14 +1670,16 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setUploadOpen(true)}
-              aria-label="Thêm ảnh vào thư mục"
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-400 text-slate-950 shadow-lg active:scale-95"
-            >
-              <Plus className="h-5 w-5 stroke-[2.5]" />
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setUploadOpen(true)}
+                aria-label="Thêm ảnh vào thư mục"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-400 text-slate-950 shadow-lg active:scale-95"
+              >
+                <Plus className="h-5 w-5 stroke-[2.5]" />
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -1668,7 +1694,7 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
         </div>
       )}
 
-      {uploadOpen && (
+      {isAdmin && uploadOpen && (
         <UploadDialog
           open={uploadOpen}
           onClose={() => setUploadOpen(false)}
@@ -1691,6 +1717,7 @@ export function FolderDetailClient({ initialDetail }: FolderDetailClientProps) {
         <ImageDetailDialog
           image={activeImage}
           onClose={() => setActiveIndex(null)}
+          isAdmin={isAdmin}
           passcodeRequired={passcodeRequired}
           savedPasscode={savedPasscode}
           onSavePasscode={setSavedPasscode}

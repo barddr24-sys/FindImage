@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { after } from "next/server";
+import { getServerSession } from "@/lib/auth";
 import {
   getCachedFolderDetail,
   incrementFolderViewCount,
@@ -80,7 +81,10 @@ export default async function FolderPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const detail = await getCachedFolderDetail(slug);
+  const [detail, session] = await Promise.all([
+    getCachedFolderDetail(slug),
+    getServerSession(),
+  ]);
 
   if (!detail) {
     notFound();
@@ -91,6 +95,11 @@ export default async function FolderPage({
     void incrementFolderViewCount(detail.folder.id).catch(() => {});
   });
 
-  return <FolderDetailClient initialDetail={detail} />;
+  return (
+    <FolderDetailClient
+      initialDetail={detail}
+      isAdmin={Boolean(session)}
+    />
+  );
 }
 

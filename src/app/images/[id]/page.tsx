@@ -11,8 +11,10 @@ import {
   HardDrive,
   Maximize2,
   Share2,
+  Sparkles,
   Tag,
 } from "lucide-react";
+import { getServerSession } from "@/lib/auth";
 import {
   getCachedImageById,
   incrementImageViewCount,
@@ -90,7 +92,10 @@ export default async function ImageDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const image = await getCachedImageById(id);
+  const [image, session] = await Promise.all([
+    getCachedImageById(id),
+    getServerSession(),
+  ]);
 
   if (!image) {
     notFound();
@@ -100,17 +105,28 @@ export default async function ImageDetailPage({
     void incrementImageViewCount(image.id).catch(() => {});
   });
 
+  const isAdmin = Boolean(session);
+
   return (
     <div className="min-h-[100dvh] bg-[#0b0d13] pb-24 sm:pb-10 text-slate-100">
       <header className="sticky top-0 z-20 border-b border-white/8 bg-[#0b0d13]/90 backdrop-blur-xl pt-safe">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <Link
-            href="/"
-            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-200 transition hover:bg-white/10"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Thư viện
-          </Link>
+          {isAdmin ? (
+            <Link
+              href="/"
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-200 transition hover:bg-white/10"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Thư viện
+            </Link>
+          ) : (
+            <div className="inline-flex items-center gap-2 text-sm font-bold text-white">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950">
+                <Sparkles className="h-4 w-4" />
+              </span>
+              FindImage
+            </div>
+          )}
 
           <a
             href={`/api/images/${image.id}/download`}

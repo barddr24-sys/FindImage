@@ -15,6 +15,14 @@ const createFolderSchema = z.object({
 });
 
 export async function GET(request: NextRequest) {
+  const access = verifyWriteAccess(request);
+  if (!access.ok) {
+    return NextResponse.json(
+      { error: "UNAUTHORIZED", message: access.message },
+      { status: 401 }
+    );
+  }
+
   try {
     const q = request.nextUrl.searchParams.get("q") || undefined;
     const folders = await listFolderSummaries(q);

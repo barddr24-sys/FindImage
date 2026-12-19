@@ -22,6 +22,7 @@ import {
   LayoutGrid,
   ListOrdered,
   Loader2,
+  LogOut,
   Plus,
   RefreshCw,
   Save,
@@ -60,13 +61,16 @@ import { ImageDetailDialog } from "./ImageDetailDialog";
 interface GalleryClientProps {
   initialData: GalleryResponseDTO | null;
   initialError?: string | null;
+  adminUsername?: string;
 }
 
 export function GalleryClient({
   initialData,
   initialError = null,
+  adminUsername,
 }: GalleryClientProps) {
   const router = useRouter();
+  const [loggingOut, setLoggingOut] = useState(false);
   const [data, setData] = useState<GalleryResponseDTO | null>(initialData);
   const [error, setError] = useState<string | null>(initialError);
   const [loading, setLoading] = useState(false);
@@ -135,6 +139,17 @@ export function GalleryClient({
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
   }, [uploadOpen]);
+
+  async function handleLogout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      router.replace("/login");
+      router.refresh();
+    }
+  }
 
   const showToast = (msg: string) => {
     setQuickToast(msg);
@@ -679,6 +694,27 @@ export function GalleryClient({
             >
               <CloudUpload className="h-4 w-4" />
               <span>Tải thư mục / ảnh lên</span>
+            </button>
+
+            {/* Logout button (visible on both mobile & desktop) */}
+            <button
+              type="button"
+              disabled={loggingOut}
+              onClick={() => void handleLogout()}
+              title={
+                adminUsername
+                  ? `Đăng xuất (${adminUsername})`
+                  : "Đăng xuất"
+              }
+              aria-label="Đăng xuất tài khoản quản trị"
+              className="inline-flex h-10 w-10 sm:w-auto sm:px-3.5 items-center justify-center gap-1.5 rounded-xl sm:rounded-2xl border border-white/10 bg-white/[0.04] text-xs font-medium text-slate-300 transition hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200 disabled:opacity-50"
+            >
+              {loggingOut ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <LogOut className="h-4 w-4" />
+              )}
+              <span className="hidden md:inline">Đăng xuất</span>
             </button>
           </div>
         </div>
