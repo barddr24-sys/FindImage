@@ -83,6 +83,18 @@ function naturalSortFiles(files: File[]): File[] {
   );
 }
 
+function canAutoOptimizeItem(
+  item: Pick<QueuedFile, "resourceType" | "fileCategory">
+): boolean {
+  return item.resourceType === "image" || item.fileCategory === "pdf";
+}
+
+function isItemUploadable(item: QueuedFile): boolean {
+  if (item.status === "done") return false;
+  if (canAutoOptimizeItem(item)) return true;
+  return item.file.size <= MAX_BYTES_BY_RESOURCE[item.resourceType];
+}
+
 function uploadFileDirectToCloudinary(
   file: File,
   signed: SignatureResponse,
@@ -297,8 +309,10 @@ export function UploadDialog({
       const maxAllowed = MAX_BYTES_BY_RESOURCE[meta.resourceType];
       const isImageOverLimit =
         meta.resourceType === "image" && file.size > CLOUDINARY_MAX_BYTES;
-      const isNonImageOverLimit =
-        meta.resourceType !== "image" && file.size > maxAllowed;
+      const isPdfOverLimit =
+        meta.fileCategory === "pdf" && file.size > CLOUDINARY_MAX_BYTES;
+      const isHardOverLimit =
+        !isImageOverLimit && !isPdfOverLimit && file.size > maxAllowed;
 
       nextItems.push({
         localId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -309,12 +323,14 @@ export function UploadDialog({
         resourceType: meta.resourceType,
         fileCategory: meta.fileCategory,
         format: meta.format,
-        status: isNonImageOverLimit ? "error" : "ready",
+        status: isHardOverLimit ? "error" : "ready",
         progress: 0,
         optimizedNote: isImageOverLimit
           ? `Ảnh vượt 10 MB (${formatBytes(file.size)}) — sẽ tự nén giữ nét tối đa về ~9.8 MB`
-          : undefined,
-        error: isNonImageOverLimit
+          : isPdfOverLimit
+            ? `PDF vượt 10 MB (${formatBytes(file.size)}) — sẽ tự nén tối ưu về ≤ 10 MB (~9.85 MB)`
+            : undefined,
+        error: isHardOverLimit
           ? `Vượt giới hạn ${formatBytes(maxAllowed)} gói Cloudinary Free cho ${getFileCategoryLabel(
               meta.fileCategory
             )} (${formatBytes(file.size)}).`
@@ -358,13 +374,7 @@ export function UploadDialog({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const validItems = queue.filter((item) => {
-      if (item.status === "done") return false;
-      if (item.resourceType !== "image") {
-        return item.file.size <= MAX_BYTES_BY_RESOURCE[item.resourceType];
-      }
-      return true;
-    });
+    const validItems = queue.filter(isItemUploadable);
 
     if (validItems.length === 0) {
       setGlobalError("Vui lòng chọn ít nhất 1 tệp hợp lệ để tải lên.");
@@ -398,7 +408,7 @@ export function UploadDialog({
       try {
         let fileToUpload = item.file;
 
-        // Auto-optimize ONLY raster images > 10 MB
+        // Auto-optimize raster images > 10 MB
         if (
           item.resourceType === "image" &&
           fileToUpload.size > CLOUDINARY_MAX_BYTES
@@ -431,6 +441,64 @@ export function UploadDialog({
             prev.map((q) =>
               q.localId === item.localId
                 ? { ...q, file: fileToUpload, optimizedNote: note }
+                : q
+            )
+          );
+        } else if (
+          item.fileCategory === "pdf" &&
+          fileToUpload.size > CLOUDINARY_MAX_BYTES
+        ) {
+          setQueue((prev) =>
+            prev.map((q) =>
+              q.localId === item.localId
+                ? {
+                    ...q,
+                    status: "optimizing",
+                    progress: 0,
+                    error: undefined,
+                    optimizedNote: "Đang phân tích cấu trúc PDF...",
+                  }
+                : q
+            )
+          );
+
+          const { ensurePdfWithinLimit } = await import("@/lib/pdfCompressor");
+          const opt = await ensurePdfWithinLimit(
+            fileToUpload,
+            CLOUDINARY_MAX_BYTES,
+            (progress) => {
+              setQueue((prev) =>
+                prev.map((q) =>
+                  q.localId === item.localId
+                    ? {
+                        ...q,
+                        progress: progress.percent,
+                        optimizedNote: progress.message,
+                      }
+                    : q
+                )
+              );
+            }
+          );
+          fileToUpload = opt.file;
+
+          const detailLabel =
+            opt.strategy === "lossless"
+              ? " • giữ nguyên 100% chữ gốc"
+              : [
+                  opt.pageCount ? `${opt.pageCount} trang` : "",
+                  opt.qualityUsed
+                    ? `chất lượng ${Math.round(opt.qualityUsed * 100)}%`
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(" • ");
+          const note = `Đã tự tối ưu PDF: ${formatBytes(opt.originalBytes)} → ${formatBytes(opt.finalBytes)}${detailLabel ? ` • ${detailLabel}` : ""}`;
+
+          setQueue((prev) =>
+            prev.map((q) =>
+              q.localId === item.localId
+                ? { ...q, file: fileToUpload, optimizedNote: note, progress: 100 }
                 : q
             )
           );
@@ -550,13 +618,7 @@ export function UploadDialog({
     }
   }
 
-  const readyCount = queue.filter((q) => {
-    if (q.status === "done") return false;
-    if (q.resourceType !== "image") {
-      return q.file.size <= MAX_BYTES_BY_RESOURCE[q.resourceType];
-    }
-    return true;
-  }).length;
+  const readyCount = queue.filter(isItemUploadable).length;
 
   return (
     <dialog
@@ -585,7 +647,7 @@ export function UploadDialog({
               Tải lên Ảnh, Video, PDF & Tài liệu
             </h1>
             <p className="truncate text-[11px] sm:text-xs text-slate-400">
-              Ảnh tự nén nếu &gt; 10 MB • Video/Âm thanh tới 100 MB • PDF/Word/ZIP tới 10 MB
+              Ảnh &amp; PDF tự nén nếu &gt; 10 MB • Video/Âm thanh tới 100 MB • Word/ZIP tới 10 MB
             </p>
           </div>
         </div>
@@ -766,7 +828,9 @@ export function UploadDialog({
                       </span>
                       {item.status === "optimizing" && (
                         <span className="shrink-0 text-amber-300 font-medium">
-                          Đang tối ưu &lt; 10 MB...
+                          {item.progress > 0
+                            ? `Đang nén ≤ 10 MB (${item.progress}%)`
+                            : "Đang tối ưu ≤ 10 MB..."}
                         </span>
                       )}
                       {item.status === "uploading" && (
@@ -798,12 +862,14 @@ export function UploadDialog({
                       <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                         <div
                           className={`h-full rounded-full transition-all ${
-                            item.status === "optimizing"
+                            item.status === "optimizing" && item.progress === 0
                               ? "w-1/2 animate-pulse bg-amber-400"
-                              : "bg-gradient-to-r from-amber-400 to-emerald-400"
+                              : item.status === "optimizing"
+                                ? "bg-amber-400"
+                                : "bg-gradient-to-r from-amber-400 to-emerald-400"
                           }`}
                           style={
-                            item.status === "optimizing"
+                            item.status === "optimizing" && item.progress === 0
                               ? undefined
                               : { width: `${item.progress}%` }
                           }

@@ -12,7 +12,7 @@ export type FileCategory =
 export const MAX_BYTES_BY_RESOURCE: Record<CloudinaryResourceType, number> = {
   image: 10 * 1024 * 1024, // 10 MB (auto-optimized when > 10 MB)
   video: 100 * 1024 * 1024, // 100 MB Cloudinary Free limit for video & audio
-  raw: 10 * 1024 * 1024, // 10 MB Cloudinary Free limit for PDF/docs/archives
+  raw: 10 * 1024 * 1024, // 10 MB Cloudinary Free limit (PDF auto-optimized when > 10 MB)
 };
 
 const IMAGE_EXTS = new Set([
